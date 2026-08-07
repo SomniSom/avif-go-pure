@@ -4,8 +4,7 @@ Pure Go AVIF decoder and encoder. No cgo, no external dependencies.
 
     go get github.com/SeriousBug/avif-go
 
-Work in progress. The package layout and API are in place, but the codec is not
-written yet: every entry point returns `ErrUnimplemented`.
+Decoding works. Encoding is not written yet and returns `ErrUnimplemented`.
 
 AVIF is an AV1 still image in a HEIF/ISOBMFF container, so the work splits in
 two. `internal/isobmff` reads and writes the container boxes, and `internal/av1`
@@ -31,6 +30,28 @@ exactly.
 
 `DecodeBytes`, `DecodeConfigBytes` and `EncodeBytes` are the same operations on
 byte slices, for callers that already hold the whole file in memory.
+
+`Decode` returns whichever type holds the decoded samples without a conversion,
+so an eight bit file never leaves the YUV domain:
+
+| Input | Returned |
+| --- | --- |
+| 8 bit, color, opaque | `*image.YCbCr` |
+| 8 bit, color, straight alpha | `*image.NYCbCrA` |
+| 8 bit, monochrome, opaque | `*image.Gray` |
+| 8 bit, premultiplied alpha, monochrome with alpha, or identity matrix | `*image.NRGBA` |
+| 10 or 12 bit, monochrome, opaque | `*image.Gray16` |
+| 10 or 12 bit, anything else | `*image.NRGBA64` |
+
+Above eight bits nothing in the standard library holds subsampled YCbCr, so
+those files are converted to straight alpha RGB at 16 bits per channel.
+
+Turning YUV into RGB is not part of the AV1 specification. Where a conversion is
+forced, this package matches libavif: coefficients selected by
+`matrix_coefficients` and `full_range_flag`, applied in 32 bit floating point,
+with bilinear chroma upsampling. Go's own `color.YCbCr` conversion is a fixed
+point approximation of the same formulas and differs by up to one in eight bit
+output.
 
 ### image.Decode
 
@@ -96,7 +117,13 @@ still fails.
 
 The hash covers the decoded samples in a flat layout: rows top to bottom, RGBA
 per pixel, unassociated (straight) alpha, and no row padding. That is exactly
-Go's `image.NRGBA.Pix`, so `hashPixels` can compare directly.
+Go's `image.NRGBA.Pix`.
+
+The samples in it are libavif's RGB, not the decoded YUV, and the conversion
+between the two is not normative. `referenceHash` in `decode_fixtures_test.go`
+therefore converts the decoded image the way libavif does rather than going
+through `draw.Draw` and Go's `color.YCbCr`, which is a different approximation
+of the same formulas.
 
 8 bit fixtures are hashed at 8 bits. 10 and 12 bit fixtures are hashed at 16
 bits instead, as big endian samples, matching `image.NRGBA64.Pix`. Reducing them
