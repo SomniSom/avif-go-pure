@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Generates the AVIF fixtures the decoder tests read, from the source images in
-# testdata/images. Three encoders are used because they disagree about box
-# ordering, which optional properties they write, and the ftyp brand set, so a
-# decoder that only ever sees one of them will not survive the others.
+# testdata/images, at their original resolution. Three encoders are used because
+# they disagree about box ordering, which optional properties they write, and
+# the ftyp brand set, so a decoder that only ever sees one of them will not
+# survive the others.
 #
-# Sources are downscaled first: the originals are multi-megapixel, and the full
-# encoder matrix at that size would add tens of megabytes of fixtures to the
-# repository for no extra coverage.
+# The output is gitignored: the fixtures and their reference decodes run to tens
+# of megabytes, which does not belong in the repository. Run this script once
+# before running the tests. Without it the fixture tests skip.
 #
 # References are stored in testdata/refs.txt as a hash of the pixels avifdec
-# produces, not as PNGs, for the same reason. AV1 decoding is normative and
-# bit-exact, so a matching hash is a complete check.
+# produces. AV1 decoding is normative and bit-exact, so a matching hash is a
+# complete check.
 #
 # Requires avifenc/avifdec (libavif), ffmpeg (SVT-AV1) and magick (libheif).
-# Run from the repository root. Regenerate only when the matrix changes; the
-# output is committed so that `go test` needs no external tools.
+# Run from the repository root.
 set -euo pipefail
 
 src_dir=testdata/images
@@ -46,7 +46,7 @@ reference() {
 	# on how the reference encoder happened to compress it.
 	hash=$(magick "$work/ref.png" -depth 8 rgba:- | shasum -a 256 | cut -d' ' -f1)
 	printf '%s %s %s\n' "$name" "$size" "$hash" >>"$refs"
-	printf '%8s bytes  %s  %s\n' "$(stat -f%z "$avif")" "$size" "$name"
+	printf '%9s  %-9s  %s\n' "$(stat -f%z "$avif")" "$size" "$name"
 }
 
 encode_all() {
@@ -54,7 +54,7 @@ encode_all() {
 	for q in 20 50 80 95; do
 		for yuv in 420 422 444; do
 			out="$avif_dir/${name}-avifenc-q${q}-${yuv}.avif"
-			avifenc -q "$q" --yuv "$yuv" -s 8 "$src" "$out"
+			avifenc -q "$q" --yuv "$yuv" -s 8 "$src" "$out" >/dev/null
 			reference "$out"
 		done
 	done
@@ -73,16 +73,14 @@ encode_all() {
 shopt -s nullglob
 for src in "$src_dir"/*.png "$src_dir"/*.jpg; do
 	name=$(basename "$src"); name=${name%.*}
-	small="$work/$name.png"
-	magick "$src" -resize 480x480 -strip "$small"
 
 	case " $sweep_images " in
 	*" $name "*)
-		encode_all "$small" "$name"
+		encode_all "$src" "$name"
 		;;
 	*)
 		out="$avif_dir/${name}-avifenc-q50-420.avif"
-		avifenc -q 50 --yuv 420 -s 8 "$small" "$out"
+		avifenc -q 50 --yuv 420 -s 8 "$src" "$out" >/dev/null
 		reference "$out"
 		;;
 	esac
@@ -91,12 +89,15 @@ done
 # Odd dimensions get their own fixtures: with 420 and 422 subsampling the chroma
 # planes are half size and a lone right column or bottom row has no full pair of
 # luma samples to average, which is where off-by-one plane handling shows up.
-odd_src="$work/odd.png"
-magick "$src_dir/Lena_512.png" -resize 480x480 -crop 321x241+0+0 +repage "$odd_src"
-for yuv in 420 422 444; do
-	out="$avif_dir/odd-321x241-avifenc-q50-${yuv}.avif"
-	avifenc -q 50 --yuv "$yuv" -s 8 "$odd_src" "$out"
-	reference "$out"
+# Both an odd width and an odd height are covered, together and separately.
+for crop in 899x899 899x900 900x899; do
+	odd_src="$work/odd-$crop.png"
+	magick "$src_dir/Lena_512.png" -crop "${crop}+0+0" +repage "$odd_src"
+	for yuv in 420 422 444; do
+		out="$avif_dir/odd-${crop}-avifenc-q50-${yuv}.avif"
+		avifenc -q 50 --yuv "$yuv" -s 8 "$odd_src" "$out" >/dev/null
+		reference "$out"
+	done
 done
 
 sort -o "$refs" "$refs"

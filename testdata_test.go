@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -43,6 +44,11 @@ func loadFixtures(t *testing.T) []fixture {
 	t.Helper()
 
 	file, err := os.Open(filepath.Join("testdata", "refs.txt"))
+	if errors.Is(err, os.ErrNotExist) {
+		// The fixtures are gitignored, since they and their reference decodes
+		// run to tens of megabytes.
+		t.Skip("no fixtures; run scripts/gen-testdata.sh")
+	}
 	if err != nil {
 		t.Fatalf("open reference manifest: %v", err)
 	}
