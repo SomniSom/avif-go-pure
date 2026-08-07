@@ -16,20 +16,84 @@ var (
 	ErrUnimplemented = errors.New("av1: not implemented")
 )
 
-// SequenceHeader is the subset of the AV1 sequence header an AVIF decoder
-// needs: the frame geometry and the color format the planes come back in.
+// SequenceHeader holds sequence_header_obu(), section 5.5.1, in the spec's own
+// terms. Every field the frame header and the tile decoder refer back to is
+// present, so nothing has to re-read the sequence header payload.
 type SequenceHeader struct {
-	Profile        uint8
-	MaxFrameWidth  int
-	MaxFrameHeight int
-	BitDepth       int
-	Monochrome     bool
-	SubsamplingX   bool
-	SubsamplingY   bool
-	ColorPrimaries uint8
-	TransferChar   uint8
-	MatrixCoeffs   uint8
-	FullRange      bool
+	Profile                   uint8
+	StillPicture              bool
+	ReducedStillPictureHeader bool
+
+	TimingInfoPresent        bool
+	NumUnitsInDisplayTick    uint32
+	TimeScale                uint32
+	EqualPictureInterval     bool
+	NumTicksPerPictureMinus1 uint32
+
+	DecoderModelInfoPresent           bool
+	BufferDelayLengthMinus1           uint8
+	NumUnitsInDecodingTick            uint32
+	BufferRemovalTimeLengthMinus1     uint8
+	FramePresentationTimeLengthMinus1 uint8
+
+	InitialDisplayDelayPresent          bool
+	OperatingPointsCntMinus1            uint8
+	OperatingPointIdc                   [MAX_OPERATING_POINTS]uint16
+	SeqLevelIdx                         [MAX_OPERATING_POINTS]uint8
+	SeqTier                             [MAX_OPERATING_POINTS]uint8
+	DecoderModelPresentForThisOp        [MAX_OPERATING_POINTS]bool
+	DecoderBufferDelay                  [MAX_OPERATING_POINTS]uint32
+	EncoderBufferDelay                  [MAX_OPERATING_POINTS]uint32
+	LowDelayModeFlag                    [MAX_OPERATING_POINTS]bool
+	InitialDisplayDelayPresentForThisOp [MAX_OPERATING_POINTS]bool
+	InitialDisplayDelayMinus1           [MAX_OPERATING_POINTS]uint8
+	// OperatingPoint is the index choose_operating_point() settled on, and
+	// OperatingPointIdcChosen the OperatingPointIdc variable derived from it.
+	OperatingPoint          int
+	OperatingPointIdcChosen uint16
+
+	FrameWidthBits  int
+	FrameHeightBits int
+	MaxFrameWidth   int
+	MaxFrameHeight  int
+
+	FrameIDNumbersPresent         bool
+	DeltaFrameIDLengthMinus2      uint8
+	AdditionalFrameIDLengthMinus1 uint8
+
+	Use128x128Superblock  bool
+	EnableFilterIntra     bool
+	EnableIntraEdgeFilter bool
+
+	EnableInterintraCompound   bool
+	EnableMaskedCompound       bool
+	EnableWarpedMotion         bool
+	EnableDualFilter           bool
+	EnableOrderHint            bool
+	EnableJntComp              bool
+	EnableRefFrameMvs          bool
+	SeqForceScreenContentTools uint8
+	SeqForceIntegerMv          uint8
+	OrderHintBits              int
+
+	EnableSuperres    bool
+	EnableCdef        bool
+	EnableRestoration bool
+
+	BitDepth                int
+	Monochrome              bool
+	NumPlanes               int
+	ColorDescriptionPresent bool
+	ColorPrimaries          uint8
+	TransferChar            uint8
+	MatrixCoeffs            uint8
+	FullRange               bool
+	SubsamplingX            bool
+	SubsamplingY            bool
+	ChromaSamplePosition    uint8
+	SeparateUVDeltaQ        bool
+
+	FilmGrainParamsPresent bool
 }
 
 // Frame is one decoded picture, as planes in the sequence header's color
@@ -58,13 +122,38 @@ type Config struct {
 	Lossless bool
 }
 
-// ParseSequenceHeader reads a sequence header OBU payload, which an AVIF file
-// stores in its av1C property.
-func ParseSequenceHeader(payload []byte) (SequenceHeader, error) {
-	if len(payload) == 0 {
+// ParseSequenceHeader finds the sequence header OBU in the configOBUs bytes of
+// an AVIF av1C property and parses it. A full av1C payload is also accepted:
+// its four byte configuration record starts with a set marker bit, which an OBU
+// header can never have, so the two cannot be confused.
+func ParseSequenceHeader(configOBUs []byte) (SequenceHeader, error) {
+	if len(configOBUs) == 0 {
 		return SequenceHeader{}, ErrNotEnoughData
 	}
-	return SequenceHeader{}, ErrUnimplemented
+	if configOBUs[0]&0x80 != 0 {
+		if len(configOBUs) < 4 {
+			return SequenceHeader{}, ErrNotEnoughData
+		}
+		configOBUs = configOBUs[4:]
+		if len(configOBUs) == 0 {
+			return SequenceHeader{}, ErrNotEnoughData
+		}
+	}
+	obus, err := SplitOBUs(configOBUs)
+	if err != nil {
+		return SequenceHeader{}, err
+	}
+	for _, obu := range obus {
+		if obu.Type != OBUSequenceHeader {
+			continue
+		}
+		seq, err := parseSequenceHeaderOBU(obu.Payload)
+		if err != nil {
+			return SequenceHeader{}, err
+		}
+		return *seq, nil
+	}
+	return SequenceHeader{}, ErrBitstream
 }
 
 // DecodeFrame decodes the first key frame in an OBU stream, using seq for the
