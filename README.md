@@ -45,6 +45,22 @@ Keep only one AVIF package in your binary. `image.RegisterFormat` has no way to
 unregister, and every AVIF package claims the same magic bytes, so with two of
 them linked in it is import order that decides which one `image.Decode` uses.
 
+## Tests
+
+The decoder is checked against libavif. `scripts/gen-testdata.sh` encodes the
+images in `testdata/images` with `avifenc`, libheif and SVT-AV1 across a range
+of quality levels and chroma subsamplings, then records the dimensions and a
+hash of the pixels `avifdec` decodes them to. AV1 decoding is normative, so the
+hashes must match exactly.
+
+```sh
+./scripts/gen-testdata.sh   # needs avifenc/avifdec, ffmpeg and magick
+go test ./...
+```
+
+The fixtures are gitignored. Without them the comparison tests skip, so `go
+test` on a clean checkout needs none of those tools.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
