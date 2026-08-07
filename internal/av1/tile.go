@@ -318,8 +318,13 @@ func newFrameState(seq *SequenceHeader, fh *FrameHeader) (*frameState, error) {
 	fs.curr = make([]Plane, fs.numPlanes)
 	for plane := 0; plane < fs.numPlanes; plane++ {
 		subX, subY := fs.planeSubsampling(plane)
-		w := (fs.miCols * MI_SIZE) >> subX
-		h := (fs.miRows * MI_SIZE) >> subY
+		// 7.11.2.1 and 7.12.3 write a whole transform block into CurrFrame
+		// without clipping it, and a transform block that starts inside the mode
+		// info grid can end up to MAX_TX_SIZE samples past it. 7.11.5 then reads
+		// those samples back, clamped only to MaxLumaW/MaxLumaH, so they have to
+		// hold the real reconstruction rather than zero.
+		w := (fs.miCols*MI_SIZE + MAX_TX_SIZE) >> subX
+		h := (fs.miRows*MI_SIZE + MAX_TX_SIZE) >> subY
 		fs.curr[plane] = Plane{
 			Pixels: make([]uint16, w*h),
 			Stride: w,
@@ -372,8 +377,17 @@ func (fs *frameState) initLoopRestoration() error {
 }
 
 func (fs *frameState) buffers() *FrameBuffers {
+	// The transform overhang the reconstruction needed is not part of the frame,
+	// so the post-filters of 7.14 onwards see only the mode info grid.
+	planes := make([]Plane, len(fs.curr))
+	copy(planes, fs.curr)
+	for plane := range planes {
+		subX, subY := fs.planeSubsampling(plane)
+		planes[plane].Width = (fs.miCols * MI_SIZE) >> subX
+		planes[plane].Height = (fs.miRows * MI_SIZE) >> subY
+	}
 	return &FrameBuffers{
-		Planes:      fs.curr,
+		Planes:      planes,
 		FrameWidth:  fs.fh.FrameWidth,
 		FrameHeight: fs.fh.FrameHeight,
 		BitDepth:    fs.bitDepth,
