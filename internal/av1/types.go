@@ -1,0 +1,674 @@
+// Identifiers in this file deliberately keep the AV1 specification's exact
+// spelling (Block_Width, TX_4X4, BLOCK_SIZES) rather than Go casing. Every
+// value here is transcribed from the spec, and matching names make each
+// constant and table checkable against the document line by line.
+package av1
+
+type (
+	BlockSize       uint8
+	TxSize          uint8
+	TxType          uint8
+	TxSet           uint8
+	TxClass         uint8
+	PredictionMode  uint8
+	PartitionType   uint8
+	FilterIntraMode uint8
+	InterpFilter    uint8
+	FrameType       uint8
+	RestorationType uint8
+)
+
+// Block sizes, section 6.10.4.
+const (
+	BLOCK_4X4 BlockSize = iota
+	BLOCK_4X8
+	BLOCK_8X4
+	BLOCK_8X8
+	BLOCK_8X16
+	BLOCK_16X8
+	BLOCK_16X16
+	BLOCK_16X32
+	BLOCK_32X16
+	BLOCK_32X32
+	BLOCK_32X64
+	BLOCK_64X32
+	BLOCK_64X64
+	BLOCK_64X128
+	BLOCK_128X64
+	BLOCK_128X128
+	BLOCK_4X16
+	BLOCK_16X4
+	BLOCK_8X32
+	BLOCK_32X8
+	BLOCK_16X64
+	BLOCK_64X16
+
+	BLOCK_SIZES   = 22
+	BLOCK_INVALID = BlockSize(BLOCK_SIZES)
+)
+
+// Transform sizes, section 6.10.16.
+const (
+	TX_4X4 TxSize = iota
+	TX_8X8
+	TX_16X16
+	TX_32X32
+	TX_64X64
+	TX_4X8
+	TX_8X4
+	TX_8X16
+	TX_16X8
+	TX_16X32
+	TX_32X16
+	TX_32X64
+	TX_64X32
+	TX_4X16
+	TX_16X4
+	TX_8X32
+	TX_32X8
+	TX_16X64
+	TX_64X16
+
+	TX_SIZES     = 5
+	TX_SIZES_ALL = 19
+)
+
+// Transform types, section 3.
+const (
+	DCT_DCT TxType = iota
+	ADST_DCT
+	DCT_ADST
+	ADST_ADST
+	FLIPADST_DCT
+	DCT_FLIPADST
+	FLIPADST_FLIPADST
+	ADST_FLIPADST
+	FLIPADST_ADST
+	IDTX
+	V_DCT
+	H_DCT
+	V_ADST
+	H_ADST
+	V_FLIPADST
+	H_FLIPADST
+
+	TX_TYPES = 16
+)
+
+// Transform sets, section 6.10.19. The intra and inter sets share numbering.
+const (
+	TX_SET_DCTONLY TxSet = 0
+	TX_SET_INTRA_1 TxSet = 1
+	TX_SET_INTRA_2 TxSet = 2
+	TX_SET_INTER_1 TxSet = 1
+	TX_SET_INTER_2 TxSet = 2
+	TX_SET_INTER_3 TxSet = 3
+
+	TX_SET_TYPES_INTRA = 3
+	TX_SET_TYPES_INTER = 4
+)
+
+// Transform classes, section 3.
+const (
+	TX_CLASS_2D TxClass = iota
+	TX_CLASS_HORIZ
+	TX_CLASS_VERT
+)
+
+// Prediction modes, sections 6.10.6 and 6.10.22. Inter modes are listed for
+// completeness of the numbering; a still image only reaches the intra modes.
+const (
+	DC_PRED PredictionMode = iota
+	V_PRED
+	H_PRED
+	D45_PRED
+	D135_PRED
+	D113_PRED
+	D157_PRED
+	D203_PRED
+	D67_PRED
+	SMOOTH_PRED
+	SMOOTH_V_PRED
+	SMOOTH_H_PRED
+	PAETH_PRED
+	UV_CFL_PRED
+	NEARESTMV
+	NEARMV
+	GLOBALMV
+	NEWMV
+	NEAREST_NEARESTMV
+	NEAR_NEARMV
+	NEAREST_NEWMV
+	NEW_NEARESTMV
+	NEAR_NEWMV
+	NEW_NEARMV
+	GLOBAL_GLOBALMV
+	NEW_NEWMV
+)
+
+const (
+	INTRA_MODES                    = 13
+	UV_INTRA_MODES_CFL_NOT_ALLOWED = 13
+	UV_INTRA_MODES_CFL_ALLOWED     = 14
+	COMPOUND_MODES                 = 8
+
+	// The spec's constants table gives MB_MODE_COUNT as 17, which does not
+	// span the compound modes up to NEW_NEWMV. Never use it as an array size.
+	MB_MODE_COUNT = 17
+)
+
+// Partition types, section 6.10.4.
+const (
+	PARTITION_NONE PartitionType = iota
+	PARTITION_HORZ
+	PARTITION_VERT
+	PARTITION_SPLIT
+	PARTITION_HORZ_A
+	PARTITION_HORZ_B
+	PARTITION_VERT_A
+	PARTITION_VERT_B
+	PARTITION_HORZ_4
+	PARTITION_VERT_4
+
+	PARTITION_TYPES               = 10
+	PARTITION_INVALID             = PartitionType(PARTITION_TYPES)
+	PARTITION_CONTEXTS            = 4
+	BLOCK_SIZE_GROUPS             = 4
+	INTRA_MODE_CONTEXTS           = 5
+	SEGMENT_ID_CONTEXTS           = 3
+	SEGMENT_ID_PREDICTED_CONTEXTS = 3
+)
+
+// Filter intra modes, section 6.10.23.
+const (
+	FILTER_DC_PRED FilterIntraMode = iota
+	FILTER_V_PRED
+	FILTER_H_PRED
+	FILTER_D157_PRED
+	FILTER_PAETH_PRED
+
+	INTRA_FILTER_MODES      = 5
+	INTRA_FILTER_SCALE_BITS = 4
+)
+
+// Interpolation filters, section 6.8.9.
+const (
+	EIGHTTAP InterpFilter = iota
+	EIGHTTAP_SMOOTH
+	EIGHTTAP_SHARP
+	BILINEAR
+	SWITCHABLE
+
+	INTERP_FILTERS         = 3
+	INTERP_FILTER_CONTEXTS = 16
+)
+
+// Frame types, section 6.8.2.
+const (
+	KEY_FRAME FrameType = iota
+	INTER_FRAME
+	INTRA_ONLY_FRAME
+	SWITCH_FRAME
+)
+
+// Loop restoration types, section 6.10.15.
+const (
+	RESTORE_NONE RestorationType = iota
+	RESTORE_WIENER
+	RESTORE_SGRPROJ
+	RESTORE_SWITCHABLE
+)
+
+// Plane indices used throughout section 7.
+const (
+	PLANE_Y = 0
+	PLANE_U = 1
+	PLANE_V = 2
+
+	MAX_PLANES  = 3
+	PLANE_TYPES = 2
+)
+
+// Sizes and tiling, section 3.
+const (
+	MI_SIZE         = 4
+	MI_SIZE_LOG2    = 2
+	MAX_SB_SIZE     = 128
+	MAX_TILE_WIDTH  = 4096
+	MAX_TILE_AREA   = 4096 * 2304
+	MAX_TILE_ROWS   = 64
+	MAX_TILE_COLS   = 64
+	MAX_TX_DEPTH    = 2
+	MAX_VARTX_DEPTH = 2
+
+	// Largest transform side length in luma samples, implied by TX_64X64.
+	MAX_TX_SIZE = 64
+)
+
+// Segmentation, section 3.
+const (
+	MAX_SEGMENTS       = 8
+	SEG_LVL_ALT_Q      = 0
+	SEG_LVL_ALT_LF_Y_V = 1
+	SEG_LVL_ALT_LF_Y_H = 2
+	SEG_LVL_ALT_LF_U   = 3
+	SEG_LVL_ALT_LF_V   = 4
+	SEG_LVL_REF_FRAME  = 5
+	SEG_LVL_SKIP       = 6
+	SEG_LVL_GLOBALMV   = 7
+	SEG_LVL_MAX        = 8
+)
+
+// Reference frames and frame level constants, section 3.
+const (
+	REFS_PER_FRAME       = 7
+	TOTAL_REFS_PER_FRAME = 8
+	NUM_REF_FRAMES       = 8
+	PRIMARY_REF_NONE     = 7
+	BUFFER_POOL_MAX_SIZE = 10
+	FRAME_LF_COUNT       = 4
+	MAX_LOOP_FILTER      = 63
+	TX_MODES             = 3
+	TX_SIZE_CONTEXTS     = 3
+	SKIP_CONTEXTS        = 3
+	SKIP_MODE_CONTEXTS   = 3
+	DELTA_Q_SMALL        = 3
+	DELTA_LF_SMALL       = 3
+	QM_TOTAL_SIZE        = 3344
+)
+
+// Intra prediction, section 3.
+const (
+	MAX_ANGLE_DELTA    = 3
+	ANGLE_STEP         = 3
+	DIRECTIONAL_MODES  = 8
+	INTRA_EDGE_KERNELS = 3
+	INTRA_EDGE_TAPS    = 5
+	CFL_JOINT_SIGNS    = 8
+	CFL_ALPHABET_SIZE  = 16
+	CFL_ALPHA_CONTEXTS = 6
+)
+
+// Palette mode, section 3.
+const (
+	PALETTE_COLOR_CONTEXTS         = 5
+	PALETTE_MAX_COLOR_CONTEXT_HASH = 8
+	PALETTE_BLOCK_SIZE_CONTEXTS    = 7
+	PALETTE_Y_MODE_CONTEXTS        = 3
+	PALETTE_UV_MODE_CONTEXTS       = 2
+	PALETTE_SIZES                  = 7
+	PALETTE_COLORS                 = 8
+	PALETTE_NUM_NEIGHBORS          = 3
+)
+
+// Coefficient coding, section 3.
+const (
+	NUM_BASE_LEVELS         = 2
+	COEFF_BASE_RANGE        = 12
+	BR_CDF_SIZE             = 4
+	SIG_COEF_CONTEXTS_EOB   = 4
+	SIG_COEF_CONTEXTS_2D    = 26
+	SIG_COEF_CONTEXTS       = 42
+	SIG_REF_DIFF_OFFSET_NUM = 5
+	TXB_SKIP_CONTEXTS       = 13
+	EOB_COEF_CONTEXTS       = 9
+	DC_SIGN_CONTEXTS        = 3
+	LEVEL_CONTEXTS          = 21
+	TXFM_PARTITION_CONTEXTS = 21
+	COEFF_CDF_Q_CTXS        = 4
+	EC_PROB_SHIFT           = 6
+	EC_MIN_PROB             = 4
+)
+
+// Loop restoration, section 3.
+const (
+	RESTORATION_TILESIZE_MAX = 256
+	FILTER_BITS              = 7
+	WIENER_COEFFS            = 3
+	SGRPROJ_PARAMS_BITS      = 4
+	SGRPROJ_PRJ_SUBEXP_K     = 4
+	SGRPROJ_PRJ_BITS         = 7
+	SGRPROJ_RST_BITS         = 4
+	SGRPROJ_MTABLE_BITS      = 20
+	SGRPROJ_RECIP_BITS       = 12
+	SGRPROJ_SGR_BITS         = 8
+)
+
+// Superres, section 3.
+const (
+	SUPERRES_NUM                = 8
+	SUPERRES_DENOM_MIN          = 9
+	SUPERRES_DENOM_BITS         = 3
+	SUPERRES_FILTER_BITS        = 6
+	SUPERRES_FILTER_SHIFTS      = 1 << SUPERRES_FILTER_BITS
+	SUPERRES_FILTER_TAPS        = 8
+	SUPERRES_FILTER_OFFSET      = 3
+	SUPERRES_SCALE_BITS         = 14
+	SUPERRES_SCALE_MASK         = (1 << 14) - 1
+	SUPERRES_EXTRA_BITS         = 8
+	SELECT_SCREEN_CONTENT_TOOLS = 2
+	SELECT_INTEGER_MV           = 2
+)
+
+// Section 9.3.
+var Mi_Width_Log2 = [BLOCK_SIZES]int{
+	0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3,
+	4, 4, 4, 5, 5, 0, 2, 1, 3, 2, 4,
+}
+
+// Section 9.3.
+var Mi_Height_Log2 = [BLOCK_SIZES]int{
+	0, 1, 0, 1, 2, 1, 2, 3, 2, 3, 4,
+	3, 4, 5, 4, 5, 2, 0, 3, 1, 4, 2,
+}
+
+// Section 9.3.
+var Num_4x4_Blocks_Wide = [BLOCK_SIZES]int{
+	1, 1, 2, 2, 2, 4, 4, 4, 8, 8, 8,
+	16, 16, 16, 32, 32, 1, 4, 2, 8, 4, 16,
+}
+
+// Section 9.3.
+var Num_4x4_Blocks_High = [BLOCK_SIZES]int{
+	1, 2, 1, 2, 4, 2, 4, 8, 4, 8, 16,
+	8, 16, 32, 16, 32, 4, 1, 8, 2, 16, 4,
+}
+
+// Section 9.3 defines these as 4 * Num_4x4_Blocks_Wide/High.
+var (
+	Block_Width  = scaleToSamples(Num_4x4_Blocks_Wide)
+	Block_Height = scaleToSamples(Num_4x4_Blocks_High)
+)
+
+func scaleToSamples(units [BLOCK_SIZES]int) [BLOCK_SIZES]int {
+	var out [BLOCK_SIZES]int
+	for i, u := range units {
+		out[i] = MI_SIZE * u
+	}
+	return out
+}
+
+// Section 9.3.
+var Max_Tx_Size_Rect = [BLOCK_SIZES]TxSize{
+	TX_4X4, TX_4X8, TX_8X4, TX_8X8,
+	TX_8X16, TX_16X8, TX_16X16, TX_16X32,
+	TX_32X16, TX_32X32, TX_32X64, TX_64X32,
+	TX_64X64, TX_64X64, TX_64X64, TX_64X64,
+	TX_4X16, TX_16X4, TX_8X32, TX_32X8,
+	TX_16X64, TX_64X16,
+}
+
+// Section 5.11.15.
+var Max_Tx_Depth = [BLOCK_SIZES]int{
+	0, 1, 1, 1,
+	2, 2, 2, 3,
+	3, 3, 4, 4,
+	4, 4, 4, 4,
+	2, 2, 3, 3,
+	4, 4,
+}
+
+// Section 9.3. Only square block sizes are ever looked up.
+var Partition_Subsize = [PARTITION_TYPES][BLOCK_SIZES]BlockSize{
+	{
+		BLOCK_4X4,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_128X128,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X4,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_128X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_4X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X128,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_4X4,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X4,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_128X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X4,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_128X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_4X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X128,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_4X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X128,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X4,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_32X8,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_64X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	}, {
+		BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_4X16,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_8X32,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_16X64,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+		BLOCK_INVALID, BLOCK_INVALID, BLOCK_INVALID,
+	},
+}
+
+// Section 5.11.38, indexed by [blockSize][subsampling_x][subsampling_y].
+var Subsampled_Size = [BLOCK_SIZES][2][2]BlockSize{
+	{{BLOCK_4X4, BLOCK_4X4}, {BLOCK_4X4, BLOCK_4X4}},
+	{{BLOCK_4X8, BLOCK_4X4}, {BLOCK_INVALID, BLOCK_4X4}},
+	{{BLOCK_8X4, BLOCK_INVALID}, {BLOCK_4X4, BLOCK_4X4}},
+	{{BLOCK_8X8, BLOCK_8X4}, {BLOCK_4X8, BLOCK_4X4}},
+	{{BLOCK_8X16, BLOCK_8X8}, {BLOCK_INVALID, BLOCK_4X8}},
+	{{BLOCK_16X8, BLOCK_INVALID}, {BLOCK_8X8, BLOCK_8X4}},
+	{{BLOCK_16X16, BLOCK_16X8}, {BLOCK_8X16, BLOCK_8X8}},
+	{{BLOCK_16X32, BLOCK_16X16}, {BLOCK_INVALID, BLOCK_8X16}},
+	{{BLOCK_32X16, BLOCK_INVALID}, {BLOCK_16X16, BLOCK_16X8}},
+	{{BLOCK_32X32, BLOCK_32X16}, {BLOCK_16X32, BLOCK_16X16}},
+	{{BLOCK_32X64, BLOCK_32X32}, {BLOCK_INVALID, BLOCK_16X32}},
+	{{BLOCK_64X32, BLOCK_INVALID}, {BLOCK_32X32, BLOCK_32X16}},
+	{{BLOCK_64X64, BLOCK_64X32}, {BLOCK_32X64, BLOCK_32X32}},
+	{{BLOCK_64X128, BLOCK_64X64}, {BLOCK_INVALID, BLOCK_32X64}},
+	{{BLOCK_128X64, BLOCK_INVALID}, {BLOCK_64X64, BLOCK_64X32}},
+	{{BLOCK_128X128, BLOCK_128X64}, {BLOCK_64X128, BLOCK_64X64}},
+	{{BLOCK_4X16, BLOCK_4X8}, {BLOCK_INVALID, BLOCK_4X8}},
+	{{BLOCK_16X4, BLOCK_INVALID}, {BLOCK_8X4, BLOCK_8X4}},
+	{{BLOCK_8X32, BLOCK_8X16}, {BLOCK_INVALID, BLOCK_4X16}},
+	{{BLOCK_32X8, BLOCK_INVALID}, {BLOCK_16X8, BLOCK_16X4}},
+	{{BLOCK_16X64, BLOCK_16X32}, {BLOCK_INVALID, BLOCK_8X32}},
+	{{BLOCK_64X16, BLOCK_INVALID}, {BLOCK_32X16, BLOCK_32X8}},
+}
+
+// Section 9.3.
+var Split_Tx_Size = [TX_SIZES_ALL]TxSize{
+	TX_4X4,
+	TX_4X4,
+	TX_8X8,
+	TX_16X16,
+	TX_32X32,
+	TX_4X4,
+	TX_4X4,
+	TX_8X8,
+	TX_8X8,
+	TX_16X16,
+	TX_16X16,
+	TX_32X32,
+	TX_32X32,
+	TX_4X8,
+	TX_8X4,
+	TX_8X16,
+	TX_16X8,
+	TX_16X32,
+	TX_32X16,
+}
+
+// Section 9.3.
+var Tx_Width = [TX_SIZES_ALL]int{
+	4, 8, 16, 32, 64, 4, 8, 8, 16, 16, 32, 32, 64, 4, 16, 8, 32, 16, 64,
+}
+
+// Section 9.3.
+var Tx_Height = [TX_SIZES_ALL]int{
+	4, 8, 16, 32, 64, 8, 4, 16, 8, 32, 16, 64, 32, 16, 4, 32, 8, 64, 16,
+}
+
+// Section 9.3.
+var Tx_Width_Log2 = [TX_SIZES_ALL]int{
+	2, 3, 4, 5, 6, 2, 3, 3, 4, 4, 5, 5, 6, 2, 4, 3, 5, 4, 6,
+}
+
+// Section 9.3.
+var Tx_Height_Log2 = [TX_SIZES_ALL]int{
+	2, 3, 4, 5, 6, 3, 2, 4, 3, 5, 4, 6, 5, 4, 2, 5, 3, 6, 4,
+}
+
+// Section 9.3.
+var Tx_Size_Sqr = [TX_SIZES_ALL]TxSize{
+	TX_4X4,
+	TX_8X8,
+	TX_16X16,
+	TX_32X32,
+	TX_64X64,
+	TX_4X4,
+	TX_4X4,
+	TX_8X8,
+	TX_8X8,
+	TX_16X16,
+	TX_16X16,
+	TX_32X32,
+	TX_32X32,
+	TX_4X4,
+	TX_4X4,
+	TX_8X8,
+	TX_8X8,
+	TX_16X16,
+	TX_16X16,
+}
+
+// Section 9.3.
+var Tx_Size_Sqr_Up = [TX_SIZES_ALL]TxSize{
+	TX_4X4,
+	TX_8X8,
+	TX_16X16,
+	TX_32X32,
+	TX_64X64,
+	TX_8X8,
+	TX_8X8,
+	TX_16X16,
+	TX_16X16,
+	TX_32X32,
+	TX_32X32,
+	TX_64X64,
+	TX_64X64,
+	TX_16X16,
+	TX_16X16,
+	TX_32X32,
+	TX_32X32,
+	TX_64X64,
+	TX_64X64,
+}
+
+// Section 9.3, in degrees. Non-directional modes carry 0.
+var Mode_To_Angle = [INTRA_MODES]int{0, 90, 180, 45, 135, 113, 157, 203, 67, 0, 0, 0, 0}
+
+// Section 9.3.
+var Palette_Color_Hash_Multipliers = [PALETTE_NUM_NEIGHBORS]int{1, 2, 2}
+
+// Section 9.3, indexed by [txClass][idx][row/col].
+var Sig_Ref_Diff_Offset = [3][SIG_REF_DIFF_OFFSET_NUM][2]int{
+	{{0, 1}, {1, 0}, {1, 1}, {0, 2}, {2, 0}},
+	{{0, 1}, {1, 0}, {0, 2}, {0, 3}, {0, 4}},
+	{{0, 1}, {1, 0}, {2, 0}, {3, 0}, {4, 0}},
+}
+
+// Section 5.9.20 and 5.11.58.
+var (
+	Wiener_Taps_Mid = [WIENER_COEFFS]int{3, -7, 15}
+	Wiener_Taps_Min = [WIENER_COEFFS]int{-5, -23, -17}
+	Wiener_Taps_Max = [WIENER_COEFFS]int{10, 8, 46}
+	Wiener_Taps_K   = [WIENER_COEFFS]int{1, 2, 3}
+)
+
+// Section 7.17.3.
+var Sgr_Params = [1 << SGRPROJ_PARAMS_BITS][4]int{
+	{2, 12, 1, 4}, {2, 15, 1, 6}, {2, 18, 1, 8}, {2, 21, 1, 9},
+	{2, 24, 1, 10}, {2, 29, 1, 11}, {2, 36, 1, 12}, {2, 45, 1, 13},
+	{2, 56, 1, 14}, {2, 68, 1, 15}, {0, 0, 1, 5}, {0, 0, 1, 8},
+	{0, 0, 1, 11}, {0, 0, 1, 14}, {2, 30, 0, 0}, {2, 75, 0, 0},
+}
+
+// Section 7.15.1, indexed by [subsampling_x][subsampling_y][lumaDir].
+var Cdef_Uv_Dir = [2][2][8]int{
+	{{0, 1, 2, 3, 4, 5, 6, 7},
+		{1, 2, 2, 2, 3, 4, 6, 0}},
+	{{7, 0, 2, 4, 5, 6, 6, 6},
+		{0, 1, 2, 3, 4, 5, 6, 7}},
+}
+
+// Section 7.15.3.
+var (
+	Cdef_Pri_Taps = [2][2]int{{4, 2}, {3, 3}}
+	Cdef_Sec_Taps = [2][2]int{{2, 1}, {2, 1}}
+)
+
+// Section 7.15.3, indexed by [dir][tap][row/col].
+var Cdef_Directions = [8][2][2]int{
+	{{-1, 1}, {-2, 2}},
+	{{0, 1}, {-1, 2}},
+	{{0, 1}, {0, 2}},
+	{{0, 1}, {1, 2}},
+	{{1, 1}, {2, 2}},
+	{{1, 0}, {2, 1}},
+	{{1, 0}, {2, 0}},
+	{{1, 0}, {2, -1}},
+}
