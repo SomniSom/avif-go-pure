@@ -382,6 +382,7 @@ func TestParseTruncations(t *testing.T) {
 type fixture struct {
 	path          string
 	width, height int
+	depth         int
 }
 
 func loadFixtures(t *testing.T) []fixture {
@@ -403,8 +404,10 @@ func loadFixtures(t *testing.T) []fixture {
 		if len(fields) == 0 {
 			continue
 		}
-		if len(fields) != 3 {
-			t.Fatalf("refs.txt:%d: want 3 fields, got %d", line, len(fields))
+		// Only the name, size and bit depth are read here; the remaining
+		// columns describe pixels this package does not decode.
+		if len(fields) < 3 {
+			t.Fatalf("refs.txt:%d: want at least 3 fields, got %d", line, len(fields))
 		}
 		w, h, ok := strings.Cut(fields[1], "x")
 		if !ok {
@@ -418,7 +421,11 @@ func loadFixtures(t *testing.T) []fixture {
 		if err != nil {
 			t.Fatalf("refs.txt:%d: %v", line, err)
 		}
-		fixtures = append(fixtures, fixture{filepath.Join(root, "avif", fields[0]), width, height})
+		depth, err := strconv.Atoi(fields[2])
+		if err != nil {
+			t.Fatalf("refs.txt:%d: %v", line, err)
+		}
+		fixtures = append(fixtures, fixture{filepath.Join(root, "avif", fields[0]), width, height, depth})
 	}
 	if err := scanner.Err(); err != nil {
 		t.Fatalf("read reference manifest: %v", err)
@@ -446,6 +453,11 @@ func TestParseFixtures(t *testing.T) {
 				t.Errorf("handler = %s, want pict", f.Handler)
 			}
 			item, err := f.PrimaryItem()
+			// A grid image's pixels live in several coded items stitched by a
+			// dimg reference, which this package does not assemble yet.
+			if strings.HasPrefix(filepath.Base(fx.path), "grid-") && errors.Is(err, ErrUnsupported) {
+				t.Skip("grid images are not supported")
+			}
 			if err != nil {
 				t.Fatalf("PrimaryItem: %v", err)
 			}
@@ -453,8 +465,8 @@ func TestParseFixtures(t *testing.T) {
 				t.Errorf("ispe = %dx%d, reference is %dx%d",
 					item.Width, item.Height, fx.width, fx.height)
 			}
-			if item.BitDepth != 8 {
-				t.Errorf("bit depth = %d, want 8", item.BitDepth)
+			if item.BitDepth != fx.depth {
+				t.Errorf("bit depth = %d, reference is %d", item.BitDepth, fx.depth)
 			}
 			if len(item.AV1Config) < 4 {
 				t.Errorf("av1C payload is %d bytes", len(item.AV1Config))

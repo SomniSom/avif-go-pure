@@ -48,18 +48,65 @@ them linked in it is import order that decides which one `image.Decode` uses.
 ## Tests
 
 The decoder is checked against libavif. `scripts/gen-testdata.sh` encodes the
-images in `testdata/images` with `avifenc`, libheif and SVT-AV1 across a range
-of quality levels and chroma subsamplings, then records the dimensions and a
-hash of the pixels `avifdec` decodes them to. AV1 decoding is normative, so the
-hashes must match exactly.
+images in `testdata/images` with `avifenc`, libheif and SVT-AV1, then records
+what `avifdec` decodes each file to. AV1 decoding is normative, so the hashes
+must match exactly.
 
 ```sh
-./scripts/gen-testdata.sh   # needs avifenc/avifdec, ffmpeg and magick
+./scripts/gen-testdata.sh   # needs avifdec and magick; avifenc and ffmpeg optional
 go test ./...
 ```
 
 The fixtures are gitignored. Without them the comparison tests skip, so `go
-test` on a clean checkout needs none of those tools.
+test` on a clean checkout needs none of those tools. `avifdec` and `magick` are
+required by the script; when `avifenc` or `ffmpeg` is missing, the groups that
+need it are skipped with a message and the rest of the manifest is still
+written.
+
+### Fixture matrix
+
+| Group | Covers |
+| --- | --- |
+| quality and subsampling sweep | quality 20/50/80/95 across 420/422/444, on two full resolution photos, plus one libheif and one SVT-AV1 file each |
+| remaining source images | one 420 file each |
+| odd dimensions | 899x899, 899x900 and 900x899 across 420/422/444, where a lone right column or bottom row has no full pair of luma samples |
+| small and degenerate sizes | 1x1, 1x17, 17x1, 2x2, 3x3, 64x64, 65x65, 127x127, 128x128, 129x129 in 420 and 444, cropped rather than scaled, sitting on and around the 64 pixel superblock grid |
+| alpha | straight, premultiplied, lossless alpha (`--qalpha 100`), fully lossless, and a libheif file, all from a source with a corner to corner alpha gradient |
+| monochrome | 400 at two qualities, at 10 bit, and at full resolution |
+| bit depth | 10 and 12 bit in 420 and 444, on a crop and on a full resolution photo |
+| lossless | 256x256 and 65x65, where the reference decode is the source PNG itself |
+| tiling | four tile columns by four tile rows, and `--autotiling`, on a 2560x1440 photo |
+| grid | one 2x2 grid image, named `grid-…`, which the tests skip when the decoder reports `ErrUnsupported` |
+
+### Reference manifest
+
+`testdata/refs.txt` has one whitespace separated line per fixture:
+
+```
+name WxH depth yuv alpha hash
+```
+
+`depth` is 8, 10 or 12, `yuv` is 400, 420, 422 or 444, and `alpha` is `opaque`,
+`straight` or `premul`. All of them are read back out of the encoded file with
+`avifdec --info` rather than assumed from the encoder flags. The tests assert on
+every column, so a decoder that reports the right size but the wrong color model
+still fails.
+
+### Reference hashing
+
+The hash covers the decoded samples in a flat layout: rows top to bottom, RGBA
+per pixel, unassociated (straight) alpha, and no row padding. That is exactly
+Go's `image.NRGBA.Pix`, so `hashPixels` can compare directly.
+
+8 bit fixtures are hashed at 8 bits. 10 and 12 bit fixtures are hashed at 16
+bits instead, as big endian samples, matching `image.NRGBA64.Pix`. Reducing them
+to 8 bits would not be comparable: libavif rounds when it narrows and Go's color
+model truncates, so the two disagree on any value that is not a multiple of the
+scale factor. Widening has no such ambiguity. Filling the low bits by
+replication, `v16 = v<<(16-d) | v>>(2*d-16)`, is the same number as
+`round(v * 65535 / (1<<d - 1))` for both 10 and 12 bits, and it is what libavif
+and Go's `color.RGBA64` conversions both produce. A decoder returning a 10 or 12
+bit image has to widen its samples that way.
 
 ## License
 

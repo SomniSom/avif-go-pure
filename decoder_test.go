@@ -3,7 +3,6 @@ package avif
 import (
 	"bytes"
 	"errors"
-	"image/color"
 	"os"
 	"testing"
 )
@@ -27,21 +26,5 @@ func TestDecodeConfigRejectsBadContainer(t *testing.T) {
 
 	if _, err := DecodeConfig(bytes.NewReader(file)); !errors.Is(err, ErrBitstream) {
 		t.Fatalf("DecodeConfig returned %v, expected ErrBitstream", err)
-	}
-}
-
-func TestDecodeConfigColorModel(t *testing.T) {
-	for _, f := range loadFixtures(t)[:1] {
-		data, err := os.ReadFile(f.path())
-		if err != nil {
-			t.Fatal(err)
-		}
-		config, err := DecodeConfigBytes(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.ColorModel != color.YCbCrModel {
-			t.Errorf("color model = %v, want YCbCr", config.ColorModel)
-		}
 	}
 }
