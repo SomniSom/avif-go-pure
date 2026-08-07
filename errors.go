@@ -27,7 +27,7 @@ func translate(err error) error {
 		return ErrUnimplemented
 	case errors.Is(err, isobmff.ErrTruncated), errors.Is(err, av1.ErrNotEnoughData):
 		return ErrNotEnoughData
-	case errors.Is(err, av1.ErrUnsupported):
+	case errors.Is(err, isobmff.ErrUnsupported), errors.Is(err, av1.ErrUnsupported):
 		return ErrUnsupported
 	case errors.Is(err, isobmff.ErrBadBoxSize), errors.Is(err, isobmff.ErrMissingBox),
 		errors.Is(err, av1.ErrBitstream):

@@ -2,6 +2,7 @@ package avif
 
 import (
 	"image"
+	"image/color"
 	"io"
 
 	"github.com/SeriousBug/avif-go/internal/av1"
@@ -64,6 +65,20 @@ func DecodeConfigBytes(data []byte) (image.Config, error) {
 	if err != nil {
 		return image.Config{}, translate(err)
 	}
-	_ = item
-	return image.Config{}, ErrUnimplemented
+	return image.Config{
+		ColorModel: configColorModel(item, file.HasAlpha),
+		Width:      item.Width,
+		Height:     item.Height,
+	}, nil
+}
+
+func configColorModel(item *isobmff.Item, hasAlpha bool) color.Model {
+	switch {
+	case item.Monochrome && !hasAlpha:
+		return color.GrayModel
+	case hasAlpha:
+		return color.NYCbCrAModel
+	default:
+		return color.YCbCrModel
+	}
 }
