@@ -3,8 +3,8 @@ package avif
 import (
 	"errors"
 
-	"github.com/SeriousBug/avif-go/internal/av1"
-	"github.com/SeriousBug/avif-go/internal/isobmff"
+	"github.com/SeriousBug/avif-go-pure/internal/av1"
+	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
 )
 
 // Sentinel errors for use with errors.Is.

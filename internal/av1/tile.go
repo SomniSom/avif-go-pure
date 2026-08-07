@@ -9,8 +9,8 @@ package av1
 import (
 	"fmt"
 
-	"github.com/SeriousBug/avif-go/internal/av1/entropy"
-	"github.com/SeriousBug/avif-go/internal/av1/tables"
+	"github.com/SeriousBug/avif-go-pure/internal/av1/entropy"
+	"github.com/SeriousBug/avif-go-pure/internal/av1/tables"
 )
 
 // Reference frame numbering of section 6.10.24, as far as an intra frame needs

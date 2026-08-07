@@ -1,6 +1,6 @@
 package av1
 
-import "github.com/SeriousBug/avif-go/internal/av1/tables"
+import "github.com/SeriousBug/avif-go-pure/internal/av1/tables"
 
 // Plane is a view of one reconstructed frame plane. Samples are uint16 at every
 // bit depth so a single set of predictors covers 8, 10 and 12 bit; the output

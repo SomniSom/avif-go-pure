@@ -1,3 +1,3 @@
-module github.com/SeriousBug/avif-go
+module github.com/SeriousBug/avif-go-pure
 
 go 1.22

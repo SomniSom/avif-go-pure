@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/SeriousBug/avif-go/internal/isobmff"
+	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
 )
 
 // fixtureDir is the AVIF corpus scripts/gen-testdata.sh produces. The files are

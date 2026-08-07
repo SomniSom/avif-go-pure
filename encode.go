@@ -4,8 +4,8 @@ import (
 	"image"
 	"io"
 
-	"github.com/SeriousBug/avif-go/internal/av1"
-	"github.com/SeriousBug/avif-go/internal/isobmff"
+	"github.com/SeriousBug/avif-go-pure/internal/av1"
+	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
 )
 
 // DefaultQuality is the quality [Options] uses when Quality is zero.

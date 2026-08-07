@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"io"
 
-	"github.com/SeriousBug/avif-go/internal/av1"
-	"github.com/SeriousBug/avif-go/internal/isobmff"
+	"github.com/SeriousBug/avif-go-pure/internal/av1"
+	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
 )
 
 // Decode reads an AVIF image from r.

@@ -2,7 +2,7 @@
 
 Pure Go AVIF decoder and encoder. No cgo, no external dependencies.
 
-    go get github.com/SeriousBug/avif-go
+    go get github.com/SeriousBug/avif-go-pure
 
 Decoding works. Encoding is not written yet and returns `ErrUnimplemented`.
 
@@ -13,7 +13,7 @@ handles the AV1 bitstream inside it.
 ## Library API
 
 ```go
-import "github.com/SeriousBug/avif-go"
+import "github.com/SeriousBug/avif-go-pure"
 ```
 
 `Decode`, `DecodeConfig` and `Encode` have the same signatures as the ones in

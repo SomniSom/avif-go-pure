@@ -3,7 +3,7 @@ package av1
 import (
 	"testing"
 
-	"github.com/SeriousBug/avif-go/internal/av1/tables"
+	"github.com/SeriousBug/avif-go-pure/internal/av1/tables"
 )
 
 // TestQLookup checks the dc_q and ac_q endpoints of section 7.12.2, including

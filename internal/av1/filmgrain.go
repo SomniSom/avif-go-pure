@@ -1,6 +1,6 @@
 package av1
 
-import "github.com/SeriousBug/avif-go/internal/av1/tables"
+import "github.com/SeriousBug/avif-go-pure/internal/av1/tables"
 
 // Film grain synthesis, section 7.18.3.
 
