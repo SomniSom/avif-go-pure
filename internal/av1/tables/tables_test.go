@@ -59,9 +59,12 @@ func TestCdfInvariants(t *testing.T) {
 			if row[len(row)-2] != 32768 {
 				t.Errorf("%s%s: cdf terminator is %d, want 32768", tab.name, idx, row[len(row)-2])
 			}
+			if row[0] <= 0 {
+				t.Errorf("%s%s: first symbol has zero probability (cdf[0] = %d)", tab.name, idx, row[0])
+			}
 			for i := 0; i+1 < len(row)-1; i++ {
-				if row[i] > row[i+1] {
-					t.Errorf("%s%s: cdf decreases at %d (%d > %d)", tab.name, idx, i, row[i], row[i+1])
+				if row[i] >= row[i+1] {
+					t.Errorf("%s%s: cdf is not strictly increasing at %d (%d >= %d)", tab.name, idx, i, row[i], row[i+1])
 					return
 				}
 			}

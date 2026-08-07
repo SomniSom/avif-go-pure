@@ -15,9 +15,10 @@
 //
 // A Default_*_Cdf table for a symbol with N alternatives stores N+1 values per
 // innermost row. Entries 0..N-1 are the cumulative distribution scaled to
-// 1<<15, so entry N-1 is always 32768. Section 8.2.6 reads the distribution as
-// (1<<15) - cdf[i], which is why implementations sometimes store the inverse;
-// the values here are the plain cumulative form printed in section 9.4.
+// 1<<15, stored directly and strictly increasing, so entry N-1 is exactly
+// 32768. Section 8.2.6 reads a symbol's probability as (1<<15) - cdf[i], so
+// implementations often store the complement instead; these arrays are the
+// plain cumulative form printed in section 9.4, transcribed verbatim.
 //
 // The final entry, always 0 in the defaults, is not part of the distribution.
 // It counts how many times the symbol has been decoded, saturating at 32, and
