@@ -1,0 +1,486 @@
+# AV1 Bitstream & Decoding Process Specification
+
+Last modified: 2023-05-25 12:27 PT
+
+Authors
+
+Peter de Rivaz, Argon Design Ltd
+
+Jack Haughton, Argon Design Ltd
+
+Codec Working Group Chair
+
+Adrian Grange, Google LLC
+
+Document Design
+
+Lou Quillio, Google LLC
+
+Notice
+
+This is an internal AOMedia working document and not an approved version of
+the AV1 specification. The approved AV1 bitstream specification can be found
+here: https://aomediacodec.github.io/av1-spec/av1-spec.pdf
+
+## Abstract
+
+This document defines the bitstream formats and decoding process for the
+Alliance for Open Media AV1 video codec.
+
+## Contents
+
+- Scope
+- Terms and definitions
+- Symbols and abbreviated terms
+- Conventions
+  - General
+  - Arithmetic operators
+  - Logical operators
+  - Relational operators
+  - Bitwise operators
+  - Assignment
+  - Mathematical functions
+  - Method of describing bitstream syntax
+  - Functions
+  - Descriptors
+    - General
+    - f(n)
+    - uvlc()
+    - le(n)
+    - leb128()
+    - su(n)
+    - ns(n)
+    - L(n)
+    - S()
+    - NS(n)
+- Syntax structures
+  - General
+  - Low overhead bitstream format
+  - OBU syntax
+    - General OBU syntax
+    - OBU header syntax
+    - OBU extension header syntax
+    - Trailing bits syntax
+    - Byte alignment syntax
+  - Reserved OBU syntax
+  - Sequence header OBU syntax
+    - General sequence header OBU syntax
+    - Color config syntax
+    - Timing info syntax
+    - Decoder model info syntax
+    - Operating parameters info syntax
+  - Temporal delimiter obu syntax
+  - Padding OBU syntax
+  - Metadata OBU syntax
+    - General metadata OBU syntax
+    - Metadata ITUT T35 syntax
+    - Metadata high dynamic range content light level syntax
+    - Metadata high dynamic range mastering display color volume syntax
+    - Metadata scalability syntax
+    - Scalability structure syntax
+    - Metadata timecode syntax
+  - Frame header OBU syntax
+    - General frame header OBU syntax
+    - Uncompressed header syntax
+    - Get relative distance function
+    - Reference frame marking function
+    - Frame size syntax
+    - Render size syntax
+    - Frame size with refs syntax
+    - Superres params syntax
+    - Compute image size function
+    - Interpolation filter syntax
+    - Loop filter params syntax
+    - Quantization params syntax
+    - Delta quantizer syntax
+    - Segmentation params syntax
+    - Tile info syntax
+    - Tile size calculation function
+    - Quantizer index delta parameters syntax
+    - Loop filter delta parameters syntax
+    - CDEF params syntax
+    - Loop restoration params syntax
+    - TX mode syntax
+    - Skip mode params syntax
+    - Frame reference mode syntax
+    - Global motion params syntax
+    - Global param syntax
+    - Decode signed subexp with ref syntax
+    - Decode unsigned subexp with ref syntax
+    - Decode subexp syntax
+    - Inverse recenter function
+    - Film grain params syntax
+    - Temporal point info syntax
+  - Frame OBU syntax
+  - Tile group OBU syntax
+    - General tile group OBU syntax
+    - Decode tile syntax
+    - Clear block decoded flags function
+    - Decode partition syntax
+    - Decode block syntax
+    - Mode info syntax
+    - Intra frame mode info syntax
+    - Intra segment ID syntax
+    - Read segment ID syntax
+    - Skip mode syntax
+    - Skip syntax
+    - Quantizer index delta syntax
+    - Loop filter delta syntax
+    - Segmentation feature active function
+    - TX size syntax
+    - Block TX size syntax
+    - Var TX size syntax
+    - Inter frame mode info syntax
+    - Inter segment ID syntax
+    - Is inter syntax
+    - Get segment ID function
+    - Intra block mode info syntax
+    - Inter block mode info syntax
+    - Filter intra mode info syntax
+    - Ref frames syntax
+    - Assign MV syntax
+    - Read motion mode syntax
+    - Read inter intra syntax
+    - Read compound type syntax
+    - Get mode function
+    - MV syntax
+    - MV component syntax
+    - Compute prediction syntax
+    - Residual syntax
+    - Transform block syntax
+    - Transform tree syntax
+    - Get TX size function
+    - Get plane residual size function
+    - Coefficients syntax
+    - Compute transform type function
+    - Get scan function
+    - Intra angle info luma syntax
+    - Intra angle info chroma syntax
+    - Is directional mode function
+    - Read CFL alphas syntax
+    - Palette mode info syntax
+    - Transform type syntax
+    - Get transform set function
+    - Palette tokens syntax
+    - Palette color context function
+    - Is inside function
+    - Is inside filter region function
+    - Clamp MV row function
+    - Clamp MV col function
+    - Clear CDEF function
+    - Read CDEF syntax
+    - Read loop restoration syntax
+    - Read loop restoration unit syntax
+  - Tile list OBU syntax
+    - General tile list OBU syntax
+    - Tile list entry syntax
+- Syntax structures semantics
+  - General
+  - OBU semantics
+    - General OBU semantics
+    - OBU header semantics
+    - OBU extension header semantics
+    - Trailing bits semantics
+    - Byte alignment semantics
+  - Reserved OBU semantics
+  - Sequence header OBU semantics
+    - General sequence header OBU semantics
+    - Color config semantics
+    - Timing info semantics
+    - Decoder model info semantics
+    - Operating parameters info semantics
+  - Temporal delimiter OBU semantics
+  - Padding OBU semantics
+  - Metadata OBU semantics
+    - General metadata OBU semantics
+    - Metadata ITUT T35 semantics
+    - Metadata high dynamic range content light level semantics
+    - Metadata high dynamic range mastering display color volume semantics
+    - Metadata scalability semantics
+    - Scalability structure semantics
+      - General
+      - L1T2 (Informative)
+      - L1T3 (Informative)
+      - L2T1 / L2T1h (Informative)
+      - L2T2 / L2T2h (Informative)
+      - L2T3 / L2T3h (Informative)
+      - S2T1 / S2T1h (Informative)
+      - S2T2 / S2T2h (Informative)
+      - S2T3 / S2T3h (Informative)
+      - L3T1 (Informative)
+      - L3T2 (Informative)
+      - L3T3 (Informative)
+      - S3T1 (Informative)
+      - S3T2 (Informative)
+      - S3T3 (Informative)
+    - Metadata timecode semantics
+  - Frame header OBU semantics
+    - General frame header OBU semantics
+    - Uncompressed header semantics
+    - Reference frame marking semantics
+    - Frame size semantics
+    - Render size semantics
+    - Frame size with refs semantics
+    - Superres params semantics
+    - Compute image size semantics
+    - Interpolation filter semantics
+    - Loop filter semantics
+    - Quantization params semantics
+    - Delta quantizer semantics
+    - Segmentation params semantics
+    - Tile info semantics
+    - Quantizer index delta parameters semantics
+    - Loop filter delta parameters semantics
+    - Global motion params semantics
+    - Global param semantics
+    - Decode subexp semantics
+    - Film grain params semantics
+    - TX mode semantics
+    - Skip mode params semantics
+    - Frame reference mode semantics
+    - Temporal point info semantics
+  - Frame OBU semantics
+  - Tile group OBU semantics
+    - General tile group OBU semantics
+    - Decode tile semantics
+    - Clear block decoded flags semantics
+    - Decode partition semantics
+    - Decode block semantics
+    - Intra frame mode info semantics
+    - Intra segment ID semantics
+    - Read segment ID semantics
+    - Inter segment ID semantics
+    - Skip mode semantics
+    - Skip semantics
+    - Quantizer index delta semantics
+    - Loop filter delta semantics
+    - CDEF params semantics
+    - Loop restoration params semantics
+    - TX size semantics
+    - Block TX size semantics
+    - Var TX size semantics
+    - Transform type semantics
+    - Is inter semantics
+    - Intra block mode info semantics
+    - Inter block mode info semantics
+    - Filter intra mode info semantics
+    - Ref frames semantics
+    - Assign mv semantics
+    - Read motion mode semantics
+    - Read inter intra semantics
+    - Read compound type semantics
+    - MV semantics
+    - MV component semantics
+    - Compute prediction semantics
+    - Residual semantics
+    - Transform block semantics
+    - Coefficients semantics
+    - Intra angle info semantics
+    - Read CFL alphas semantics
+    - Palette mode info semantics
+    - Palette tokens semantics
+    - Palette color context semantics
+    - Read CDEF semantics
+    - Read loop restoration unit semantics
+  - Tile list OBU semantics
+    - General tile list OBU semantics
+    - Tile list entry semantics
+- Decoding process
+  - Overview
+  - General decoding process
+  - Large scale tile decoding process
+    - General
+    - Decode camera tile process
+  - Decode frame wrapup process
+  - Ordering of OBUs
+  - Random access decoding
+    - General
+    - Definitions
+    - Conformance requirements
+    - Encoder consequences
+    - Decoder consequences
+  - Frame end update CDF process
+  - Set frame refs process
+  - Motion field estimation process
+    - General
+    - Projection process
+    - Get MV projection process
+    - Get block position process
+  - Motion vector prediction processes
+    - General
+    - Find MV stack process
+      - Setup global MV process
+      - Scan row process
+      - Scan col process
+      - Scan point process
+      - Temporal scan process
+      - Temporal sample process
+      - Add reference motion vector process
+      - Search stack process
+      - Compound search stack process
+      - Lower precision process
+      - Sorting process
+      - Extra search process
+      - Add extra MV candidate process
+      - Context and clamping process
+    - Has overlappable candidates process
+    - Find warp samples process
+      - General
+      - Add sample process
+  - Prediction processes
+    - General
+    - Intra prediction process
+      - General
+      - Basic intra prediction process
+      - Recursive intra prediction process
+      - Directional intra prediction process
+      - DC intra prediction process
+      - Smooth intra prediction process
+      - Filter corner process
+      - Intra filter type process
+      - Intra edge filter strength selection process
+      - Intra edge upsample selection process
+      - Intra edge upsample process
+      - Intra edge filter process
+    - Inter prediction process
+      - General
+      - Rounding variables derivation process
+      - Motion vector scaling process
+      - Block inter prediction process
+      - Block warp process
+      - Setup shear process
+      - Resolve divisor process
+      - Warp estimation process
+      - Overlapped motion compensation process
+      - Overlap blending process
+      - Wedge mask process
+      - Difference weight mask process
+      - Intra mode variant mask process
+      - Mask blend process
+      - Distance weights process
+    - Palette prediction process
+    - Predict chroma from luma process
+  - Reconstruction and dequantization
+    - General
+    - Dequantization functions
+    - Reconstruct process
+  - Inverse transform process
+    - General
+    - 1D transforms
+      - Butterfly functions
+      - Inverse DCT array permutation process
+      - Inverse DCT process
+      - Inverse ADST input array permutation process
+      - Inverse ADST output array permutation process
+      - Inverse ADST4 process
+      - Inverse ADST8 process
+      - Inverse ADST16 process
+      - Inverse ADST process
+      - Inverse Walsh-Hadamard transform process
+      - Inverse identity transform 4 process
+      - Inverse identity transform 8 process
+      - Inverse identity transform 16 process
+      - Inverse identity transform 32 process
+      - Inverse identity transform process
+    - 2D inverse transform process
+  - Loop filter process
+    - General
+    - Edge loop filter process
+    - Filter size process
+    - Adaptive filter strength process
+    - Adaptive filter strength selection process
+    - Sample filtering process
+      - General
+      - Filter mask process
+      - Narrow filter process
+      - Wide filter process
+  - CDEF process
+    - CDEF block process
+    - CDEF direction process
+    - CDEF filter process
+  - Upscaling process
+  - Loop restoration process
+    - Loop restore block process
+    - Self guided filter process
+    - Box filter process
+    - Wiener filter process
+    - Wiener coefficient process
+    - Get source sample process
+  - Output process
+    - General
+    - Intermediate output preparation process
+    - Film grain synthesis process
+      - General
+      - Random number process
+      - Generate grain process
+      - Scaling lookup initialization process
+      - Add noise synthesis process
+  - Motion field motion vector storage process
+  - Reference frame update process
+  - Reference frame loading process
+- Parsing process
+  - Parsing process for f(n)
+  - Parsing process for symbol decoder
+    - General
+    - Initialization process for symbol decoder
+    - Boolean decoding process
+    - Exit process for symbol decoder
+    - Parsing process for read_literal
+    - Symbol decoding process
+  - Parsing process for CDF encoded syntax elements
+    - General
+    - Cdf selection process
+- Additional tables
+  - General
+  - Scan tables
+  - Conversion tables
+  - Default CDF tables
+  - Quantizer matrix tables
+    - General
+    - Derivation process (Informative)
+    - Tables
+- Annex A: Profiles and levels
+  - General
+  - Profiles
+  - Levels
+  - Decoder Conformance
+- Annex B: Length delimited bitstream format
+  - Overview
+  - Length delimited bitstream syntax
+  - Length delimited bitstream semantics
+- Annex C: Error resilience behavior (informative)
+  - General
+  - Definition of processable frames
+  - Recommendation for processable frames
+  - Encoder consequences of processable frames
+  - Decoder consequences of processable frames
+- Annex D: Large scale tile use case (informative)
+- Annex E: Decoder model
+  - General
+  - Decoder model definitions
+  - Operating modes
+    - Resource availability mode
+    - Decoding schedule mode
+    - When timing information is not present in the bitstream
+  - Frame timing definitions
+    - Start of DFG bits arrival
+    - End of DFG bits arrival
+    - Scheduled removal times
+    - Removal times in decoding schedule mode
+    - Removal times in resource availability mode
+    - Frame decode timing
+    - Frame presentation timing
+  - Decoder model
+    - Decoder model functions
+    - Decoder model process
+  - Bitstream conformance
+    - General
+    - Decoder buffer delay consistency across random access points (applies to decoding schedule mode)
+    - Smoothing buffer overflow
+    - Smoothing buffer underflow
+    - Minimum decode time (applies to decoding schedule mode)
+    - Minimum presentation Interval
+    - Decode deadline
+    - Level imposed constraints
+    - Decode Process constraints
+- Bibliography
