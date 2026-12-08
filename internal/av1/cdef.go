@@ -46,6 +46,8 @@ type cdefFilter struct {
 	subY      int
 	mi        *CdefMi
 	params    *CdefParams
+	// vec is the scratch of the assembly CDEF path, allocated on first use.
+	vec *cdefScratch
 }
 
 // CdefFrame applies the CDEF process of section 7.15. src holds the
@@ -300,6 +302,14 @@ func (f *cdefFilter) cdefGetAt(plane, x0, y0, i, j, dir, k, sign, subX, subY int
 	return p.filtAt(x, y), true
 }
 
+// cdefVecJob carries one block to the optional vector path.
+type cdefVecJob struct {
+	plane, x0, y0, w, h int
+	subX, subY, taps    int
+	priStr, secStr      int
+	damping, dir        int
+}
+
 // cdefFilterPlane is the CDEF filter process of section 7.15.3.
 func (f *cdefFilter) cdefFilterPlane(plane, r, c, priStr, secStr, damping, dir int) {
 	if plane >= f.numPlanes {
@@ -314,9 +324,26 @@ func (f *cdefFilter) cdefFilterPlane(plane, r, c, priStr, secStr, damping, dir i
 	y0 := (r * MI_SIZE) >> subY
 	w := 8 >> subX
 	h := 8 >> subY
+	taps := (priStr >> coeffShift) & 1
+	job := cdefVecJob{
+		plane: plane, x0: x0, y0: y0, w: w, h: h,
+		subX: subX, subY: subY, taps: taps,
+		priStr: priStr, secStr: secStr, damping: damping, dir: dir,
+	}
+	if cdefFilterPlaneAVX2(f, job) {
+		return
+	}
+	cdefFilterPlaneScalar(f, job)
+}
+
+// cdefFilterPlaneScalar is the reference implementation of 7.15.3, used for
+// every block the vector path declines.
+func cdefFilterPlaneScalar(f *cdefFilter, job cdefVecJob) {
+	plane, x0, y0, w, h := job.plane, job.x0, job.y0, job.w, job.h
+	subX, subY, taps := job.subX, job.subY, job.taps
+	priStr, secStr, damping, dir := job.priStr, job.secStr, job.damping, job.dir
 	src := &f.src[plane]
 	dst := &f.dst[plane]
-	taps := (priStr >> coeffShift) & 1
 
 	// The twelve neighbours of a block never move, so their offsets, weights
 	// and thresholds are resolved once here. What remains per sample is a
