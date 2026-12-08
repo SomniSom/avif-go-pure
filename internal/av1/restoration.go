@@ -1,5 +1,7 @@
 package av1
 
+import "sync"
+
 // Loop restoration, section 7.17.
 //
 // Plane buffers are []uint16 with an explicit stride in samples at every bit
@@ -297,6 +299,15 @@ func LrWienerCoefficients(coeff [WIENER_COEFFS]int32) [7]int32 {
 
 // lrWienerFilter is the Wiener filter process of 7.17.4: a separable 7 tap
 // horizontal pass into an intermediate array, then a 7 tap vertical pass.
+// wienerBuf is the scratch of one restoration unit: the intermediate rows and
+// one padded sample row. The pool keeps the pass from allocating per unit.
+type wienerBuf struct {
+	intermediate []int32
+	line         []int32
+}
+
+var wienerBufs = sync.Pool{New: func() any { return &wienerBuf{} }}
+
 func lrWienerFilter(dst []uint16, stride int, src *lrSource, x, y, w, h int, coeffs [2][WIENER_COEFFS]int32, bitDepth int) {
 	round0, round1 := lrInterRounds(bitDepth)
 	vfilter := LrWienerCoefficients(coeffs[0])
@@ -305,24 +316,43 @@ func lrWienerFilter(dst []uint16, stride int, src *lrSource, x, y, w, h int, coe
 	offset := int32(1) << (bitDepth + FILTER_BITS - round0 - 1)
 	limit := int32(1)<<(bitDepth+1+FILTER_BITS-round0) - 1
 
-	intermediate := make([]int32, (h+6)*w)
+	buf := wienerBufs.Get().(*wienerBuf)
+	needInt := (h + 6) * w
+	if cap(buf.intermediate) < needInt {
+		buf.intermediate = make([]int32, needInt)
+	}
+	if cap(buf.line) < w+6 {
+		buf.line = make([]int32, w+6)
+	}
+	intermediate := buf.intermediate[:needInt]
+	line := buf.line[:w+6]
+	defer wienerBufs.Put(buf)
+
 	if lrWienerHorizontalAcc(intermediate, src, x, y, w, h+6, hfilter, round0, offset, limit-offset) {
 		// handled
 	} else {
 		// Every sample of the seven-tap window is fetched once per row instead of
 		// seven times per pixel: only the horizontal clamp differs per offset, so
 		// the row is read into a small buffer with the clamp already applied.
-		line := make([]int32, w+6)
+		// The seven shifted slices let the compiler drop the inner bounds checks.
+		h0, h1, h2, h3 := hfilter[0], hfilter[1], hfilter[2], hfilter[3]
+		h4, h5, h6 := hfilter[4], hfilter[5], hfilter[6]
 		for r := 0; r < h+6; r++ {
 			for i := 0; i < w+6; i++ {
 				line[i] = src.sample(x+i-3, y+r-3)
 			}
+			l0 := line[0:w]
+			l1 := line[1 : 1+w]
+			l2 := line[2 : 2+w]
+			l3 := line[3 : 3+w]
+			l4 := line[4 : 4+w]
+			l5 := line[5 : 5+w]
+			l6 := line[6 : 6+w]
+			row := intermediate[r*w : r*w+w]
 			for c := 0; c < w; c++ {
-				var s int32
-				for t := 0; t < 7; t++ {
-					s += hfilter[t] * line[c+t]
-				}
-				intermediate[r*w+c] = pfClip3(-offset, limit-offset, pfRound2(s, round0))
+				s := h0*l0[c] + h1*l1[c] + h2*l2[c] + h3*l3[c] +
+					h4*l4[c] + h5*l5[c] + h6*l6[c]
+				row[c] = pfClip3(-offset, limit-offset, pfRound2(s, round0))
 			}
 		}
 	}
