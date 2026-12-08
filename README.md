@@ -1,8 +1,13 @@
-# avif-go
+# avif-go-pure (SomniSom fork)
 
 Pure Go AVIF decoder and encoder. No cgo, no external dependencies.
 
-    go get github.com/SeriousBug/avif-go-pure
+    go get github.com/SomniSom/avif-go-pure
+
+This is a fork of [SeriousBug/avif-go-pure](https://github.com/SeriousBug/avif-go-pure).
+Decoding is the part that was worked on here: grid images, a decode path that
+keeps the YUV planes, an AVX2 CDEF kernel and a few hot loop rewrites. The
+encoder is untouched and still returns `ErrUnimplemented`.
 
 Decoding works. Encoding is not written yet and returns `ErrUnimplemented`.
 
@@ -13,7 +18,7 @@ handles the AV1 bitstream inside it.
 ## Library API
 
 ```go
-import "github.com/SeriousBug/avif-go-pure"
+import "github.com/SomniSom/avif-go-pure"
 ```
 
 `Decode`, `DecodeConfig` and `Encode` have the same signatures as the ones in
@@ -66,6 +71,70 @@ Keep only one AVIF package in your binary. `image.RegisterFormat` has no way to
 unregister, and every AVIF package claims the same magic bytes, so with two of
 them linked in it is import order that decides which one `image.Decode` uses.
 
+### Raw decoding
+
+`Decode` picks a standard image type and converts when one does not fit the
+file. `DecodeRaw` stops earlier: it returns the planes exactly as the AV1
+decoder produced them, with no chroma upsampling and no colour conversion.
+
+```go
+raw, err := avif.DecodeRaw(r)   // or avif.DecodeRawBytes(data)
+if err != nil {
+	return err
+}
+// raw.Planes, raw.Alpha, raw.SubX, raw.SubY, raw.BitDepth, raw.FullRange, raw.MatrixCoeffs
+img := raw.ToImage()            // the same image Decode would have returned
+```
+
+`ToImage` gives back exactly what `Decode` produces for the same bytes, so the
+raw path never yields a different picture. It is only a way to postpone the
+conversion. Two cases where that pays:
+
+- a viewer that decodes pages ahead: planes are kept and converted on display,
+  so a page that is never shown costs nothing beyond the decode;
+- a pipeline that wants the YUV samples themselves, for another encoder or a
+  comparison against libavif.
+
+`ToImage` conversion is the same work as `Decode` would do, so calling it right
+away gives no speedup over `Decode`.
+
+### Grid images
+
+A grid splits one picture into tiles coded as separate AV1 items and stitched
+through a `dimg` reference. Apple writes iPhone photos this way, and libavif
+does it with `--grid`. Both `Decode` and `DecodeRaw` handle it: the tiles are
+decoded one by one and composed into the output size recorded in the grid
+payload, cropping a partial tile on the right or bottom edge.
+
+### Performance
+
+Everything below is measured with `go test -bench` on the files named in
+`AVIF_BENCH_FILES` (colon separated paths, since fixtures are not committed):
+
+```sh
+AVIF_BENCH_FILES=/path/a.avif:/path/b.avif go test -bench . -benchmem
+```
+
+`BenchmarkDecode` and `BenchmarkDecodeRaw` run on the same files, so the
+difference between them is the cost of the YUV to RGB conversion.
+
+What the fork changed on the decode path, all of it output preserving:
+
+- **AVX2 CDEF kernel** (`internal/av1/cdef_avx2_amd64.s`). Assembly for interior
+  eight sample blocks, with the weights and clips computed the same way as the
+  scalar code. Falls back to the scalar path for block edges, chroma and on any
+  architecture without AVX2, and is compiled out under the `purego` build tag.
+- **Loop restoration buffers** are pooled and the seven tap filter reads shifted
+  slices instead of indexing one buffer per tap.
+- **CDEF** drops the per sample clamp helper and hoists the twelve neighbour
+  loads out of the inner loop.
+- **`DecodeRaw`** skips the colour conversion until `ToImage` is called.
+
+On a 10 bit AVIF photo (`photo10`), `Decode` went from 5.8 s to about 2.0 s
+in this tree, and `DecodeRaw` to about 1.7 s. For scale, libavif with dav1d
+decodes the same file in about 84 ms, so this is still far behind a native
+decoder. Numbers move with CPU and load; treat them as orders of magnitude.
+
 ## Tests
 
 The decoder is checked against libavif. `scripts/gen-testdata.sh` encodes the
@@ -97,7 +166,7 @@ written.
 | bit depth | 10 and 12 bit in 420 and 444, on a crop and on a full resolution photo |
 | lossless | 256x256 and 65x65, where the reference decode is the source PNG itself |
 | tiling | four tile columns by four tile rows, and `--autotiling`, on a 2560x1440 photo |
-| grid | one 2x2 grid image, named `grid-…`, which the tests skip when the decoder reports `ErrUnsupported` |
+| grid | one 2x2 grid image, named `grid-…`; skipped only if a build reports `ErrUnsupported` |
 
 ### Reference manifest
 
