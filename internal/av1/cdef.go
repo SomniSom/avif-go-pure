@@ -317,41 +317,90 @@ func (f *cdefFilter) cdefFilterPlane(plane, r, c, priStr, secStr, damping, dir i
 	src := &f.src[plane]
 	dst := &f.dst[plane]
 	taps := (priStr >> coeffShift) & 1
+
+	// The twelve neighbours of a block never move, so their offsets, weights
+	// and thresholds are resolved once here. What remains per sample is a
+	// bounds check and one multiply, with the plane and the mode info grid
+	// hoisted out of the inner loop. The checks keep the exact order and the
+	// exact predicates of cdefGetAt, so the arithmetic is unchanged.
+	type cdefTap struct {
+		dy, dx int
+		weight int
+		thresh int
+	}
+	var list [12]cdefTap
+	n := 0
+	for k := 0; k < 2; k++ {
+		for sign := -1; sign <= 1; sign += 2 {
+			for which := 0; which < 3; which++ {
+				dd := dir
+				weight := Cdef_Pri_Taps[taps][k]
+				thresh := priStr
+				if which == 1 {
+					dd = (dir - 2) & 7
+					weight = Cdef_Sec_Taps[taps][k]
+					thresh = secStr
+				} else if which == 2 {
+					dd = (dir + 2) & 7
+					weight = Cdef_Sec_Taps[taps][k]
+					thresh = secStr
+				}
+				list[n] = cdefTap{
+					dy:     sign * Cdef_Directions[dd][k][0],
+					dx:     sign * Cdef_Directions[dd][k][1],
+					weight: weight,
+					thresh: thresh,
+				}
+				n++
+			}
+		}
+	}
+
+	pix := src.Pixels
+	stride := src.Stride
+	pw, ph := src.Width, src.Height
+	dw, dh := dst.Width, dst.Height
+	miCols, miRows := f.mi.MiCols, f.mi.MiRows
+
 	for i := 0; i < h; i++ {
-		if y0+i < 0 || y0+i >= src.Height || y0+i >= dst.Height {
+		yy := y0 + i
+		if yy < 0 || yy >= ph || yy >= dh {
 			continue
 		}
 		for j := 0; j < w; j++ {
-			if x0+j < 0 || x0+j >= src.Width || x0+j >= dst.Width {
+			xx := x0 + j
+			if xx < 0 || xx >= pw || xx >= dw {
 				continue
 			}
+			anchor := int(pix[yy*stride+xx])
 			sum := 0
-			x := src.filtAt(x0+j, y0+i)
-			maxV := x
-			minV := x
-			for k := 0; k < 2; k++ {
-				for sign := -1; sign <= 1; sign += 2 {
-					p, ok := f.cdefGetAt(plane, x0, y0, i, j, dir, k, sign, subX, subY)
-					if ok {
-						sum += Cdef_Pri_Taps[taps][k] * cdefConstrain(p-x, priStr, damping)
-						maxV = max(p, maxV)
-						minV = min(p, minV)
-					}
-					for dirOff := -2; dirOff <= 2; dirOff += 4 {
-						s, ok := f.cdefGetAt(plane, x0, y0, i, j, (dir+dirOff)&7, k, sign, subX, subY)
-						if ok {
-							sum += Cdef_Sec_Taps[taps][k] * cdefConstrain(s-x, secStr, damping)
-							maxV = max(s, maxV)
-							minV = min(s, minV)
-						}
-					}
+			maxV := anchor
+			minV := anchor
+			for t := 0; t < n; t++ {
+				y := yy + list[t].dy
+				x := xx + list[t].dx
+				candidateR := (y << subY) >> MI_SIZE_LOG2
+				candidateC := (x << subX) >> MI_SIZE_LOG2
+				if candidateC < 0 || candidateC >= miCols || candidateR < 0 || candidateR >= miRows {
+					continue
+				}
+				if x < 0 || x >= pw || y < 0 || y >= ph {
+					continue
+				}
+				v := int(pix[y*stride+x])
+				sum += list[t].weight * cdefConstrain(v-anchor, list[t].thresh, damping)
+				if v > maxV {
+					maxV = v
+				}
+				if v < minV {
+					minV = v
 				}
 			}
 			adj := 0
 			if sum < 0 {
 				adj = 1
 			}
-			dst.filtPut(x0+j, y0+i, filtClip3(minV, maxV, x+((8+sum-adj)>>4)))
+			dst.filtPut(xx, yy, filtClip3(minV, maxV, anchor+((8+sum-adj)>>4)))
 		}
 	}
 }
