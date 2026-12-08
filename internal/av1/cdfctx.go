@@ -3,7 +3,7 @@ package av1
 import (
 	"reflect"
 
-	"github.com/SeriousBug/avif-go-pure/internal/av1/tables"
+	"github.com/SomniSom/avif-go-pure/internal/av1/tables"
 )
 
 // mvContexts is MV_CONTEXTS from the spec's symbol table: one context for

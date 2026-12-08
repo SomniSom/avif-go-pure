@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
+	"github.com/SomniSom/avif-go-pure/internal/isobmff"
 )
 
 // av1Items returns every item of a fixture that carries an AV1 bitstream of its

@@ -1,7 +1,7 @@
 // Dequantization, AV1 specification sections 7.12.2 and 7.12.3.
 package av1
 
-import "github.com/SeriousBug/avif-go-pure/internal/av1/tables"
+import "github.com/SomniSom/avif-go-pure/internal/av1/tables"
 
 // DcQ is dc_q( b ) from section 7.12.2.
 func DcQ(b, bitDepth int) int32 {

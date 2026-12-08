@@ -54,6 +54,8 @@ var (
 
 // The item reference types the decoder acts on.
 var (
+	TypeGrid = BoxType{'g', 'r', 'i', 'd'}
+
 	RefAuxl = BoxType{'a', 'u', 'x', 'l'}
 	RefDimg = BoxType{'d', 'i', 'm', 'g'}
 )
@@ -851,6 +853,14 @@ func (f *File) PrimaryItem() (*Item, error) {
 	item := f.item(f.PrimaryID)
 	if item == nil {
 		return nil, ErrMissingBox
+	}
+	if item.Type == TypeGrid {
+		// A grid image keeps its pixels in the tiles the dimg reference names;
+		// the item itself only holds the row and column counts.
+		if item.Width <= 0 || item.Height <= 0 {
+			return nil, ErrMissingBox
+		}
+		return item, nil
 	}
 	if item.Type != TypeAv01 {
 		return nil, ErrUnsupported

@@ -311,7 +311,7 @@ func TestParseSynthetic(t *testing.T) {
 		{
 			name: "primary item is not av01",
 			data: simpleFile(payload, func(off uint32) []byte {
-				return meta(hdlr(), pitm(1), iinf(infe(1, "grid")),
+				return meta(hdlr(), pitm(1), iinf(infe(1, "hvc1")),
 					iprp(ipco(ispe(8, 8)), ipma(false, ipmaEntry(1, false, 1))),
 					iloc(1, 0, [2]uint32{off, uint32(len(payload))}))
 			}),

@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/SeriousBug/avif-go-pure/internal/av1/entropy"
-	"github.com/SeriousBug/avif-go-pure/internal/av1/tables"
+	"github.com/SomniSom/avif-go-pure/internal/av1/entropy"
+	"github.com/SomniSom/avif-go-pure/internal/av1/tables"
 )
 
 type cdfRow struct {

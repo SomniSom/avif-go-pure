@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"io"
 
-	"github.com/SeriousBug/avif-go-pure/internal/av1"
-	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
+	"github.com/SomniSom/avif-go-pure/internal/av1"
+	"github.com/SomniSom/avif-go-pure/internal/isobmff"
 )
 
 // Decode reads an AVIF image from r.
@@ -52,7 +52,7 @@ func decodeAVIF(data []byte) (*decodedImage, error) {
 	if err != nil {
 		return nil, translate(err)
 	}
-	colorImage, err := decodeItem(item)
+	colorImage, err := decodePrimary(file, item)
 	if err != nil {
 		return nil, translate(err)
 	}
@@ -75,7 +75,7 @@ func decodeAVIF(data []byte) (*decodedImage, error) {
 		return nil, translate(err)
 	}
 	if alphaItem != nil {
-		alphaImage, err := decodeItem(alphaItem)
+		alphaImage, err := decodePrimary(file, alphaItem)
 		if err != nil {
 			return nil, translate(err)
 		}

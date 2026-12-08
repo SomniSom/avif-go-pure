@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
+	"github.com/SomniSom/avif-go-pure/internal/isobmff"
 )
 
 // postFiltersAreNoOps reports whether deblocking, CDEF, super-resolution and

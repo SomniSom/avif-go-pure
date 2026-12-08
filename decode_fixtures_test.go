@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/color"
 
-	"github.com/SeriousBug/avif-go-pure/internal/isobmff"
+	"github.com/SomniSom/avif-go-pure/internal/isobmff"
 	"os"
 	"testing"
 )

@@ -18,8 +18,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/SeriousBug/avif-go-pure/internal/av1/entropy"
-	"github.com/SeriousBug/avif-go-pure/internal/av1/tables"
+	"github.com/SomniSom/avif-go-pure/internal/av1/entropy"
+	"github.com/SomniSom/avif-go-pure/internal/av1/tables"
 )
 
 // ErrCoeffs reports a bitstream that drove the coefficient parser outside the
