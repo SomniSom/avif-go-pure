@@ -306,14 +306,28 @@ func lrWienerFilter(dst []uint16, stride int, src *lrSource, x, y, w, h int, coe
 	limit := int32(1)<<(bitDepth+1+FILTER_BITS-round0) - 1
 
 	intermediate := make([]int32, (h+6)*w)
-	for r := 0; r < h+6; r++ {
-		for c := 0; c < w; c++ {
-			var s int32
-			for t := 0; t < 7; t++ {
-				s += hfilter[t] * src.sample(x+c+t-3, y+r-3)
+	if lrWienerHorizontalAcc(intermediate, src, x, y, w, h+6, hfilter, round0, offset, limit-offset) {
+		// handled
+	} else {
+		// Every sample of the seven-tap window is fetched once per row instead of
+		// seven times per pixel: only the horizontal clamp differs per offset, so
+		// the row is read into a small buffer with the clamp already applied.
+		line := make([]int32, w+6)
+		for r := 0; r < h+6; r++ {
+			for i := 0; i < w+6; i++ {
+				line[i] = src.sample(x+i-3, y+r-3)
 			}
-			intermediate[r*w+c] = pfClip3(-offset, limit-offset, pfRound2(s, round0))
+			for c := 0; c < w; c++ {
+				var s int32
+				for t := 0; t < 7; t++ {
+					s += hfilter[t] * line[c+t]
+				}
+				intermediate[r*w+c] = pfClip3(-offset, limit-offset, pfRound2(s, round0))
+			}
 		}
+	}
+	if lrWienerVerticalAcc(dst, stride, intermediate, x, y, w, h, vfilter, round1, bitDepth) {
+		return
 	}
 	for r := 0; r < h; r++ {
 		for c := 0; c < w; c++ {

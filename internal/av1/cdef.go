@@ -264,11 +264,21 @@ func cdefConstrain(diff, threshold, damping int) int {
 		return 0
 	}
 	dampingAdj := max(0, damping-filtFloorLog2(threshold))
-	sign := 1
-	if diff < 0 {
-		sign = -1
+	a := filtAbs(diff)
+	// threshold-(a>>dampingAdj) is the upper bound the magnitude is clipped to;
+	// it is never negative for the thresholds the bitstream can code, so the
+	// clip collapses to two comparisons.
+	lim := threshold - (a >> dampingAdj)
+	if lim < 0 {
+		return 0
 	}
-	return sign * filtClip3(0, filtAbs(diff), threshold-(filtAbs(diff)>>dampingAdj))
+	if a > lim {
+		a = lim
+	}
+	if diff < 0 {
+		return -a
+	}
+	return a
 }
 
 // cdefGetAt is the cdef_get_at function of section 7.15.3. The second return
