@@ -68,8 +68,16 @@ type frameState struct {
 	isInters     []bool
 	txSizes      []TxSize
 	interTxSizes []TxSize
-	refFrame0    []int8
-	deltaLFs     [][FRAME_LF_COUNT]int8
+	// txTypes holds TxTypes[][], the transform type of every luma 4x4 unit,
+	// which a chroma block of the same inter block reuses through
+	// compute_tx_type.
+	txTypes   []TxType
+	refFrame0 []int8
+	// mvGrid and intrabcGrid keep the vector of every mode info block, so a
+	// later intra block copy block can predict from its neighbours.
+	mvGrid      []Mv
+	intrabcGrid []bool
+	deltaLFs    [][FRAME_LF_COUNT]int8
 
 	// paletteSizes and paletteColors are PaletteSizes and PaletteColors of
 	// 5.11.5, allocated only when the frame can carry palettes.
@@ -159,6 +167,10 @@ type tileDecoder struct {
 	lossless  bool
 	skip      bool
 	isInter   bool
+	// useIntrabc marks a block predicted by copying an already decoded area of
+	// the same frame (intra block copy, AV1 screen content).
+	useIntrabc bool
+	intrabcMv  Mv
 
 	yMode       PredictionMode
 	uvMode      PredictionMode
@@ -216,9 +228,6 @@ const residualStride = MAX_TX_SIZE
 func DecodeTiles(seq *SequenceHeader, fh *FrameHeader, tiles []Tile) (*FrameBuffers, *DeblockMi, *CdefMi, []LrPlaneParams, error) {
 	if seq == nil || fh == nil {
 		return nil, nil, nil, nil, fmt.Errorf("%w: nil header", ErrBitstream)
-	}
-	if fh.AllowIntrabc {
-		return nil, nil, nil, nil, fmt.Errorf("%w: intra block copy", ErrUnsupported)
 	}
 	if !fh.FrameIsIntra {
 		return nil, nil, nil, nil, fmt.Errorf("%w: inter frame", ErrUnsupported)
@@ -284,7 +293,10 @@ func newFrameState(seq *SequenceHeader, fh *FrameHeader) (*frameState, error) {
 	fs.isInters = make([]bool, n)
 	fs.txSizes = make([]TxSize, n)
 	fs.interTxSizes = make([]TxSize, n)
+	fs.txTypes = make([]TxType, n)
 	fs.refFrame0 = make([]int8, n)
+	fs.mvGrid = make([]Mv, n)
+	fs.intrabcGrid = make([]bool, n)
 	fs.deltaLFs = make([][FRAME_LF_COUNT]int8, n)
 	if fh.AllowScreenContentTools != 0 {
 		for p := 0; p < 2; p++ {
@@ -434,6 +446,20 @@ func (fs *frameState) miIndex(row, col int) int {
 
 func (fs *frameState) miInside(row, col int) bool {
 	return row >= 0 && row < fs.miRows && col >= 0 && col < fs.miCols
+}
+
+func (fs *frameState) txTypeAt(row, col int) TxType {
+	if !fs.miInside(row, col) {
+		return DCT_DCT
+	}
+	return fs.txTypes[fs.miIndex(row, col)]
+}
+
+func (fs *frameState) isInterAt(row, col int) bool {
+	if !fs.miInside(row, col) {
+		return false
+	}
+	return fs.isInters[fs.miIndex(row, col)]
 }
 
 func (fs *frameState) miSizeAt(row, col int) BlockSize {
@@ -876,6 +902,15 @@ func (t *tileDecoder) decodeBlock(r, c int, subSize BlockSize) error {
 				t.fs.uvModes[i] = t.uvMode
 			}
 			t.fs.refFrame0[i] = refIntraFrame
+			// The size and inter flags have to be visible before the residual
+			// of the block is decoded: an intra block copy predictor scans the
+			// neighbours through exactly these arrays.
+			t.fs.miSizes[i] = t.miSize
+			t.fs.isInters[i] = t.isInter
+			if t.fs.mvGrid != nil {
+				t.fs.mvGrid[i] = t.intrabcMv
+				t.fs.intrabcGrid[i] = t.useIntrabc
+			}
 		}
 	}
 
@@ -926,11 +961,33 @@ func (t *tileDecoder) intraFrameModeInfo() error {
 	if !t.fs.fh.SegIdPreSkip {
 		t.intraSegmentID()
 	}
+	// The syntax order of intra_frame_mode_info is skip, cdef, delta_qindex,
+	// delta_lf, then use_intrabc. Reading the flag earlier shifts every symbol
+	// after it.
 	t.readCdef()
 	t.readDeltaQIndex()
 	t.readDeltaLf()
 	t.readDeltas = false
+	t.readUseIntrabc()
 	t.isInter = false
+
+	if t.useIntrabc {
+		// An intra block copy block has no intra mode: its prediction is a copy
+		// of an already decoded area, so only the vector is read here.
+		t.isInter = true
+		t.yMode = DC_PRED
+		t.uvMode = DC_PRED
+		mv, err := t.readMvIntrabc()
+		if err != nil {
+			return err
+		}
+		t.intrabcMv = mv
+		t.useFilterIntra = false
+		t.filterIntraMode = 0
+		t.paletteSizeY = 0
+		t.paletteSizeUV = 0
+		return t.r.Err()
+	}
 
 	abovemode := DC_PRED
 	if t.availU {
@@ -1113,6 +1170,8 @@ func (t *tileDecoder) readSkip() {
 
 // readCdef implements read_cdef, section 5.11.56.
 func (t *tileDecoder) readCdef() {
+	// read_cdef also returns early when the frame allows intra block copy: the
+	// spec and the reference decoder both skip the symbol there.
 	if t.skip || t.fs.fh.CodedLossless || !t.fs.seq.EnableCdef || t.fs.fh.AllowIntrabc {
 		return
 	}
@@ -1273,13 +1332,25 @@ func (t *tileDecoder) txDepthCdf(maxRectTxSize TxSize, maxTxDepth int) []uint16 
 	maxTxWidth := Tx_Width[maxRectTxSize]
 	maxTxHeight := Tx_Height[maxRectTxSize]
 
+	// The tx_depth context takes a neighbour's block size when that neighbour
+	// is inter, and only its transform size when it is intra. An intra block
+	// copy block counts as inter, so skipping this branch reads a different
+	// CDF for the blocks that border one.
 	aboveW := 0
 	if t.availU {
-		aboveW = t.getAboveTxWidth(t.miRow, t.miCol)
+		if t.fs.isInterAt(t.miRow-1, t.miCol) {
+			aboveW = Block_Width[t.fs.miSizeAt(t.miRow-1, t.miCol)]
+		} else {
+			aboveW = t.getAboveTxWidth(t.miRow, t.miCol)
+		}
 	}
 	leftH := 0
 	if t.availL {
-		leftH = t.getLeftTxHeight(t.miRow, t.miCol)
+		if t.fs.isInterAt(t.miRow, t.miCol-1) {
+			leftH = Block_Height[t.fs.miSizeAt(t.miRow, t.miCol-1)]
+		} else {
+			leftH = t.getLeftTxHeight(t.miRow, t.miCol)
+		}
 	}
 	ctx := 0
 	if aboveW >= maxTxWidth {
@@ -1317,12 +1388,29 @@ func (t *tileDecoder) getLeftTxHeight(row, col int) int {
 	return Tx_Height[t.fs.interTxSizeAt(row, col-1)]
 }
 
-// readBlockTxSize implements read_block_tx_size, section 5.11.16. The
-// read_var_tx_size branch is inter only, so an intra frame always takes the
-// read_tx_size path.
+// readBlockTxSize implements read_block_tx_size, section 5.11.16.
+//
+// An intra block copy block sets is_inter, so it takes the read_var_tx_size
+// branch with the rest of the inter blocks; only a plain intra block reads a
+// single transform size for the whole block.
 func (t *tileDecoder) readBlockTxSize() {
 	bw4 := Num_4x4_Blocks_Wide[t.miSize]
 	bh4 := Num_4x4_Blocks_High[t.miSize]
+	if t.fs.fh.TxMode == TX_MODE_SELECT && t.miSize > BLOCK_4X4 &&
+		t.isInter && !t.skip && !t.lossless {
+		maxTxSz := Max_Tx_Size_Rect[t.miSize]
+		txW4 := Tx_Width[maxTxSz] / MI_SIZE
+		txH4 := Tx_Height[maxTxSz] / MI_SIZE
+		// A skipped inter block still runs the tree walk: txfm_split is only
+		// read while the node is larger than 8x8 and the recursion is at most
+		// two deep, so a fully split 8x8 reads nothing at all.
+		for row := t.miRow; row < t.miRow+bh4; row += txH4 {
+			for col := t.miCol; col < t.miCol+bw4; col += txW4 {
+				t.readVarTxSize(row, col, maxTxSz, 0)
+			}
+		}
+		return
+	}
 	t.readTxSize(!t.skip || !t.isInter)
 	for row := t.miRow; row < t.miRow+bh4; row++ {
 		for col := t.miCol; col < t.miCol+bw4; col++ {
@@ -1331,6 +1419,103 @@ func (t *tileDecoder) readBlockTxSize() {
 			}
 		}
 	}
+}
+
+// readVarTxSize implements read_var_tx_size, section 5.11.16: it reads the
+// transform size tree of an inter block and records the leaf sizes.
+func (t *tileDecoder) readVarTxSize(row, col int, txSz TxSize, depth int) {
+	if row >= t.fs.miRows || col >= t.fs.miCols {
+		return
+	}
+	w4 := Tx_Width[txSz] / MI_SIZE
+	h4 := Tx_Height[txSz] / MI_SIZE
+	split := 0
+	if txSz != TX_4X4 && depth != MAX_VARTX_DEPTH {
+		split = t.r.Symbol(t.txfmSplitCdf(row, col, txSz, depth))
+	}
+	if split != 0 {
+		subTxSz := Split_Tx_Size[txSz]
+		stepW := Tx_Width[subTxSz] / MI_SIZE
+		stepH := Tx_Height[subTxSz] / MI_SIZE
+		for i := 0; i < h4; i += stepH {
+			for j := 0; j < w4; j += stepW {
+				t.readVarTxSize(row+i, col+j, subTxSz, depth+1)
+			}
+		}
+		return
+	}
+	for i := 0; i < h4; i++ {
+		for j := 0; j < w4; j++ {
+			if t.fs.miInside(row+i, col+j) {
+				t.fs.interTxSizes[t.fs.miIndex(row+i, col+j)] = txSz
+			}
+		}
+	}
+	if t.miRow == row && t.miCol == col {
+		t.txSize = txSz
+	}
+}
+
+// txfmSplitCdf picks the CDF of txfm_split.
+//
+// The table is not indexed by the transform size. The context is built from how
+// deep the tree already is and whether the transforms above and to the left are
+// smaller than this node, which is what keeps encoder and decoder in step.
+func (t *tileDecoder) txfmSplitCdf(row, col int, txSz TxSize, depth int) []uint16 {
+	lw := Tx_Width_Log2[txSz] - 2
+	lh := Tx_Height_Log2[txSz] - 2
+	maxDim := lw
+	if lh > maxDim {
+		maxDim = lh
+	}
+	cat := 2*(4-maxDim) - depth
+	ctx := 0
+	if t.aboveTxLog2Width(row, col) < lw {
+		ctx++
+	}
+	if t.leftTxLog2Height(row, col) < lh {
+		ctx++
+	}
+	idx := cat*3 + ctx
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(t.cdf.TxfmSplitCdf) {
+		idx = len(t.cdf.TxfmSplitCdf) - 1
+	}
+	return t.cdf.TxfmSplitCdf[idx]
+}
+
+// aboveTxLog2Width is log2 of the transform width above a position in 4x4
+// units; a position with no coded neighbour above counts as the widest
+// transform, which clears the context bit.
+func (t *tileDecoder) aboveTxLog2Width(row, col int) int {
+	if row == t.miRow && !t.availU {
+		return 4
+	}
+	if row <= 0 || col < 0 || col >= t.fs.miCols || row > t.fs.miRows {
+		return 4
+	}
+	up := t.fs.miIndex(row-1, col)
+	if t.fs.skips[up] && t.fs.isInters[up] {
+		return Mi_Width_Log2[t.fs.miSizes[up]]
+	}
+	return Tx_Width_Log2[t.fs.interTxSizeAt(row-1, col)] - 2
+}
+
+// leftTxLog2Height is the vertical counterpart of aboveTxLog2Width.
+func (t *tileDecoder) leftTxLog2Height(row, col int) int {
+	if col == t.miCol && !t.availL {
+		return 4
+	}
+	if col <= 0 || row < 0 || row >= t.fs.miRows || col > t.fs.miCols {
+		return 4
+	}
+	l := t.fs.miIndex(row, col-1)
+	if t.fs.skips[l] && t.fs.isInters[l] {
+		return Mi_Height_Log2[t.fs.miSizes[l]]
+	}
+	return Tx_Height_Log2[t.fs.interTxSizeAt(row, col-1)] - 2
 }
 
 // paletteModeInfo implements palette_mode_info, section 5.11.46.

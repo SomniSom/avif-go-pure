@@ -93,6 +93,10 @@ func NewReader(data []byte, disableCdfUpdate bool) (*Reader, error) {
 	return r, nil
 }
 
+// Rng reports the current range, the spec's Range variable. It exists so the
+// decoder can be compared against a reference implementation symbol by symbol.
+func (r *Reader) Rng() uint32 { return r.rng }
+
 // Err reports the first error the decoder hit, or nil.
 func (r *Reader) Err() error { return r.err }
 

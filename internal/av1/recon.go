@@ -76,6 +76,22 @@ func (t *tileDecoder) residual() error {
 				subX, subY := t.fs.planeSubsampling(plane)
 				baseXBlock := (t.miCol >> subX) * MI_SIZE
 				baseYBlock := (t.miRow >> subY) * MI_SIZE
+				// An inter block, and therefore an intra block copy block,
+				// carries a transform tree in luma: every leaf gets its own
+				// transform size instead of one size for the whole plane.
+				if t.isInter && !t.lossless && plane == 0 && t.fs.interTxSizes != nil {
+					maxTxSz := Max_Tx_Size_Rect[miSizeChunk]
+					txW4 := Tx_Width[maxTxSz] / MI_SIZE
+					txH4 := Tx_Height[maxTxSz] / MI_SIZE
+					for row := t.miRow + (chunkY << 4); row < t.miRow+(chunkY<<4)+num4x4H; row += txH4 {
+						for col := t.miCol + (chunkX << 4); col < t.miCol+(chunkX<<4)+num4x4W; col += txW4 {
+							if err := t.transformTree(baseXBlock, baseYBlock, row, col, maxTxSz); err != nil {
+								return err
+							}
+						}
+					}
+					continue
+				}
 				for y := 0; y < num4x4H; y += stepY {
 					for x := 0; x < num4x4W; x += stepX {
 						err := t.transformBlock(plane, baseXBlock, baseYBlock, txSz,
@@ -86,6 +102,33 @@ func (t *tileDecoder) residual() error {
 						}
 					}
 				}
+			}
+		}
+	}
+	return nil
+}
+
+// transformTree reconstructs the leaves of an intra block copy block's transform
+// tree in the same order read_var_tx_size coded them. A leaf that already holds
+// the current size ends the branch; anything smaller means this node was split
+// into Split_Tx_Size parts. The walk mirrors the read exactly, because the
+// residual of an inter block is coded per leaf.
+func (t *tileDecoder) transformTree(baseX, baseY, row, col int, txSz TxSize) error {
+	if row >= t.fs.miRows || col >= t.fs.miCols {
+		return nil
+	}
+	w4 := Tx_Width[txSz] / MI_SIZE
+	h4 := Tx_Height[txSz] / MI_SIZE
+	if t.fs.interTxSizes[t.fs.miIndex(row, col)] == txSz || txSz == TX_4X4 {
+		return t.transformBlock(0, baseX, baseY, txSz, col-t.miCol, row-t.miRow)
+	}
+	sub := Split_Tx_Size[txSz]
+	stepW := Tx_Width[sub] / MI_SIZE
+	stepH := Tx_Height[sub] / MI_SIZE
+	for i := 0; i < h4; i += stepH {
+		for j := 0; j < w4; j += stepW {
+			if err := t.transformTree(baseX, baseY, row+i, col+j, sub); err != nil {
+				return err
 			}
 		}
 	}
@@ -113,9 +156,51 @@ func (t *tileDecoder) transformBlock(plane, baseX, baseY int, txSz TxSize, x, y 
 		return nil
 	}
 
+	dst := &t.fs.curr[plane]
+	if t.useIntrabc {
+		// Intra block copy: the block is a literal copy of an already decoded
+		// area, and the residual still applies on top of it.
+		row, col, fracX, fracY, ok := PlaneMvFrac(t.intrabcMv, subX, subY)
+		if !ok {
+			return fmt.Errorf("%w: intra block copy vector off the %d/%d grid", ErrBitstream, subX, subY)
+		}
+		bw := Tx_Width[txSz]
+		bh := Tx_Height[txSz]
+		sx := startX + int(col)
+		sy := startY + int(row)
+		// A luma vector always lands on whole samples; a chroma one can fall
+		// halfway between two of them, and the prediction then interpolates
+		// bilinearly instead of copying.
+		var copyErr error
+		if fracX != 0 || fracY != 0 {
+			copyErr = copyIntrabcBilinear(dst, sx, sy, startX, startY, bw, bh, fracX, fracY,
+				(1<<uint(t.fs.bitDepth))-1)
+		} else {
+			copyErr = copyIntrabcBlock(dst, sx, sy, startX, startY, bw, bh)
+		}
+		if copyErr != nil {
+			return fmt.Errorf("%w (%d,%d -> %d,%d %dx%d)", copyErr, sx, sy, startX, startY, bw, bh)
+		}
+		if plane == 0 {
+			t.maxLumaW = startX + stepX*4
+			t.maxLumaH = startY + stepY*4
+		}
+		if !t.skip {
+			if err := t.coeffsAndReconstruct(plane, startX, startY, txSz); err != nil {
+				return err
+			}
+		}
+		for i := 0; i < stepY; i++ {
+			for j := 0; j < stepX; j++ {
+				t.setLoopfilterTxSize(plane, (subBlockMiRow>>subY)+i, (subBlockMiCol>>subX)+j, txSz)
+				t.blockDecoded.set(plane, (subBlockMiRow>>subY)+i, (subBlockMiCol>>subX)+j, true)
+			}
+		}
+		return nil
+	}
+
 	// An intra frame never sets is_inter, so transform_block always takes the
 	// prediction branch of 5.11.35 and never the inter path.
-	dst := &t.fs.curr[plane]
 	usePalette := (plane == 0 && t.paletteSizeY > 0) || (plane != 0 && t.paletteSizeUV > 0)
 	if usePalette {
 		palette := t.paletteColorsY[:t.paletteSizeY]
@@ -262,8 +347,28 @@ func (t *tileDecoder) coeffsAndReconstruct(plane, startX, startY int, txSz TxSiz
 		FilterIntraMode: int(t.filterIntraMode),
 		SegQIndex:       t.getQIndex(true),
 	}
+	if t.isInter && plane > 0 && t.fs.txTypes != nil {
+		// compute_tx_type of a chroma block reuses the luma transform type of
+		// the same block, so the luma leaves must record theirs first.
+		b.TxTypeAt = t.fs.txTypeAt
+	}
 	quant := t.residualBuf[:]
 	eob, _, txType, err := ReadCoeffs(t.r, t.cdf, t.cs, &b, quant, residualStride)
+	if err == nil && plane == 0 && t.fs.txTypes != nil {
+		w4 := Tx_Width[txSz] >> MI_SIZE_LOG2
+		h4 := Tx_Height[txSz] >> MI_SIZE_LOG2
+		for i := 0; i < h4; i++ {
+			for j := 0; j < w4; j++ {
+				// The leaf's own position, not the block's: a transform tree
+				// writes one entry per leaf, and using the block origin here
+				// lets the last leaf overwrite the type of the first.
+				rr, cc := b.Y4+i, b.X4+j
+				if t.fs.miInside(rr, cc) {
+					t.fs.txTypes[t.fs.miIndex(rr, cc)] = txType
+				}
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}

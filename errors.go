@@ -2,6 +2,8 @@ package avif
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/SomniSom/avif-go-pure/internal/av1"
 	"github.com/SomniSom/avif-go-pure/internal/isobmff"
@@ -28,11 +30,26 @@ func translate(err error) error {
 	case errors.Is(err, isobmff.ErrTruncated), errors.Is(err, av1.ErrNotEnoughData):
 		return ErrNotEnoughData
 	case errors.Is(err, isobmff.ErrUnsupported), errors.Is(err, av1.ErrUnsupported):
-		return ErrUnsupported
+		// The detail says which AV1 tool is missing ("intra block copy",
+		// "inter frame"), and it is the only thing a caller can act on. The
+		// sentinel stays matchable with errors.Is.
+		return fmt.Errorf("%w: %s", ErrUnsupported, unsupportedDetail(err))
 	case errors.Is(err, isobmff.ErrBadBoxSize), errors.Is(err, isobmff.ErrMissingBox),
 		errors.Is(err, av1.ErrBitstream):
 		return ErrBitstream
 	default:
 		return err
 	}
+}
+
+// unsupportedDetail strips the package prefixes from an internal unsupported
+// error, leaving the reason itself.
+func unsupportedDetail(err error) string {
+	msg := err.Error()
+	msg = strings.TrimPrefix(msg, "av1: unsupported feature: ")
+	msg = strings.TrimPrefix(msg, "isobmff: unsupported container feature: ")
+	if msg == "" {
+		return "unsupported AV1 tool"
+	}
+	return msg
 }
